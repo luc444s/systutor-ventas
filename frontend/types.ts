@@ -1,0 +1,64 @@
+export type SalesOrderCustomer = {
+  id: string;
+  name: string | null;
+};
+
+export type SalesOrderItem = {
+  id: string;
+  product_id: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+  dispatched_qty: number;
+};
+
+export type SalesOrderEvent = {
+  id: string;
+  from_status: string | null;
+  to_status: string;
+  reason: string | null;
+  user_id: string | null;
+  created_at: string;
+};
+
+export type SalesOrder = {
+  id: string;
+  customer: SalesOrderCustomer | null;
+  customer_name: string | null;
+  status: string;
+  order_date: string;
+  expected_date: string | null;
+  notes: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SalesOrderDetail = SalesOrder & {
+  items: SalesOrderItem[];
+  events: SalesOrderEvent[];
+};
+
+export type SalesOrderPage = {
+  items: SalesOrder[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type SalesOrderItemPayload = {
+  product_id: string;
+  quantity: number;
+  unit_price: number;
+  line_total?: number | null;
+};
+
+export type SalesOrderCreatePayload = {
+  customer_id: string;
+  customer_name?: string | null;
+  expected_date?: string | null;
+  notes?: string | null;
+  items: SalesOrderItemPayload[];
+};
+
+export type SalesOrderUpdatePayload = Partial<SalesOrderCreatePayload>;
