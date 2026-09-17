@@ -89,7 +89,7 @@ export function SalesOrdersPage() {
         title="Acciones de pedido"
         description={
           launcherOrder
-            ? `${launcherOrder.id.slice(0, 8)} · ${launcherOrder.customer?.name ?? "Sin cliente"} · ${launcherOrder.status}`
+            ? `${launcherOrder.document_full_number ?? launcherOrder.id.slice(0, 8)} · ${launcherOrder.customer?.name ?? "Sin cliente"} · ${launcherOrder.status}`
             : undefined
         }
         onClose={closeLauncher}

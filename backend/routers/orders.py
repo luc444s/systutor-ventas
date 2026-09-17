@@ -45,6 +45,10 @@ def _serialize_order(order: SalesOrder) -> dict:
         "created_by": order.created_by,
         "created_at": order.created_at,
         "updated_at": order.updated_at,
+        "document_series_id": order.document_series_id,
+        "document_series": order.document_series,
+        "document_number": order.document_number,
+        "document_full_number": order.document_full_number,
     }
 
 

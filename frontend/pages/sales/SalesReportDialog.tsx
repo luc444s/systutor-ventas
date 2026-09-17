@@ -91,7 +91,7 @@ export function SalesReportDialog({ open, onClose }: SalesReportDialogProps) {
             <DataTable
               dense
               columns={[
-                { key: "order", header: "ID orden de venta", render: (row) => row.order_id },
+                { key: "doc", header: "Documento", render: (row) => row.document_full_number ?? row.order_id },
                 { key: "created_at", header: "Creado", render: (row) => new Date(row.created_at).toLocaleString() },
                 { key: "party", header: "Cliente", render: (row) => row.party_name ?? "-" },
                 { key: "status", header: "Estado", render: (row) => row.status },

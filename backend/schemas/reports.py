@@ -26,6 +26,7 @@ class SalesReportOrderRead(BaseModel):
     status: str
     amount: float
     counts_towards_total: bool
+    document_full_number: str | None = None
 
 
 class SalesOrdersReportRead(BaseModel):

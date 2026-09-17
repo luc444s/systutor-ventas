@@ -269,7 +269,47 @@ def update_order(
     return order
 
 
+def _assign_document_series(db: Session, *, order: SalesOrder) -> None:
+    row = db.execute(
+        text(
+            """
+            SELECT id, series, next_number
+            FROM cfg_document_series
+            WHERE tenant_id = :tenant_id
+              AND document_type = :document_type
+              AND is_default = TRUE
+              AND is_active = TRUE
+            LIMIT 1
+            """
+        ),
+        {"tenant_id": order.tenant_id, "document_type": order.document_type},
+    ).first()
+    if row is None:
+        raise ValueError(f"No hay serie configurada para {order.document_type}")
+
+    series_id: str = row.id
+    series_code: str = row.series
+    current_number: int = row.next_number
+
+    db.execute(
+        text(
+            "UPDATE cfg_document_series SET next_number = next_number + 1 WHERE id = :series_id"
+        ),
+        {"series_id": series_id},
+    )
+
+    padded = str(current_number).zfill(8)
+    full_number = f"{series_code}-{padded}"
+
+    order.document_series_id = series_id
+    order.document_series = series_code
+    order.document_number = current_number
+    order.document_full_number = full_number
+    db.add(order)
+
+
 def confirm_order(db: Session, *, order: SalesOrder, user_id: str | None = None) -> SalesOrder:
+    _assign_document_series(db, order=order)
     return transition(db, order=order, target="CONFIRMED", user_id=user_id)
 
 

@@ -76,6 +76,10 @@ class SalesOrderRead(BaseModel):
     created_by: str
     created_at: datetime
     updated_at: datetime
+    document_series_id: str | None = None
+    document_series: str | None = None
+    document_number: int | None = None
+    document_full_number: str | None = None
 
 
 class SalesOrderDetailRead(SalesOrderRead):

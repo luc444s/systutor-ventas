@@ -269,6 +269,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
         <DataTable
           onRowClick={onOrderClick}
           columns={[
+            { key: "doc", header: "Documento", render: (row) => row.document_full_number ?? "-" },
             { key: "customer", header: "Cliente", render: (row) => row.customer?.name ?? row.customer_name ?? "-" },
             {
               key: "status",

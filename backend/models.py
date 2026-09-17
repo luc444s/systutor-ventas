@@ -51,6 +51,12 @@ class SalesOrder(Base):
     order_date: Mapped[date] = mapped_column(Date, nullable=False, default=date.today, index=True)
     expected_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    document_series_id: Mapped[str | None] = mapped_column(
+        ForeignKey("cfg_document_series.id"), nullable=True
+    )
+    document_series: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    document_number: Mapped[int | None] = mapped_column(nullable=True)
+    document_full_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(
