@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class SalesOrderItemCreateRequest(BaseModel):
     product_id: str
     quantity: float = Field(gt=0)
-    unit_price: float = Field(gt=0)
+    unit_price: float | None = Field(default=None, gt=0)
     line_total: float | None = Field(default=None, gt=0)
 
 

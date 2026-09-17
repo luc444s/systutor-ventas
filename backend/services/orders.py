@@ -93,6 +93,28 @@ def _get_customer_document(db: Session, *, tenant_id: str, customer_id: str) -> 
     return row.document_type_code, row.document_number
 
 
+def _get_product_unit_price(db: Session, *, tenant_id: str, product_id: str) -> float:
+    row = db.execute(
+        text(
+            """
+            SELECT amount
+            FROM prod_prices
+            WHERE tenant_id = :tenant_id
+              AND product_id = :product_id
+              AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
+            ORDER BY CASE WHEN price_list = 'UNITARIO' THEN 0 ELSE 1 END,
+                     valid_from DESC,
+                     created_at DESC
+            LIMIT 1
+            """
+        ),
+        {"tenant_id": tenant_id, "product_id": product_id},
+    ).first()
+    if row is None:
+        raise ValueError("El producto no tiene precio vigente")
+    return float(row.amount)
+
+
 def _validate_order_customer(
     db: Session,
     *,
@@ -176,10 +198,8 @@ def create_order(
 
     for item in items_payload:
         quantity = float(item["quantity"])
-        unit_price = float(item["unit_price"])
-        line_total = (
-            float(item["line_total"]) if item.get("line_total") is not None else round(quantity * unit_price, 2)
-        )
+        unit_price = _get_product_unit_price(db, tenant_id=tenant_id, product_id=item["product_id"])
+        line_total = round(quantity * unit_price, 2)
         db.add(
             SalesOrderItem(
                 order_id=order.id,
@@ -231,10 +251,8 @@ def update_order(
         db.flush()
         for item in payload["items"]:
             quantity = float(item["quantity"])
-            unit_price = float(item["unit_price"])
-            line_total = (
-                float(item["line_total"]) if item.get("line_total") is not None else round(quantity * unit_price, 2)
-            )
+            unit_price = _get_product_unit_price(db, tenant_id=tenant_id, product_id=item["product_id"])
+            line_total = round(quantity * unit_price, 2)
             db.add(
                 SalesOrderItem(
                     order_id=order.id,

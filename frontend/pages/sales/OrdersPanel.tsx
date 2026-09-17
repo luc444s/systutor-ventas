@@ -10,7 +10,7 @@ import { Dialog } from "@systutor/shell/ui/dialog";
 import { Input } from "@systutor/shell/ui/input";
 import { CommerceSection } from "../../../../commerce/frontend/components";
 import { listCustomers } from "../../../../crm/frontend/api";
-import { listAllProducts } from "../../../../productos/frontend/api";
+import { listAllProducts, listProductPrices } from "../../../../productos/frontend/api";
 import { createOrder, listOrders } from "../../api";
 import type { SalesOrder, SalesOrderItemPayload } from "../../types";
 import type { ProductListItem } from "../../../../productos/frontend/types";
@@ -48,6 +48,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null);
   const [batchTotalTouched, setBatchTotalTouched] = useState(false);
+  const [itemPriceError, setItemPriceError] = useState<string | null>(null);
   const [itemDraft, setItemDraft] = useState<{ product_id: string; quantity: string; unit_price: string; line_total: string }>({
     product_id: "",
     quantity: "1",
@@ -144,6 +145,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
     setEditingItemIndex(null);
     setItemDraft({ product_id: "", quantity: "1", unit_price: "", line_total: "" });
     setBatchTotalTouched(false);
+    setItemPriceError(null);
     setIsItemDialogOpen(true);
   }
 
@@ -158,7 +160,28 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
       line_total: String(item.line_total ?? Number((item.quantity * item.unit_price).toFixed(2))),
     });
     setBatchTotalTouched(false);
+    setItemPriceError(null);
     setIsItemDialogOpen(true);
+  }
+
+  async function applyProductPrice(productId: string) {
+    setItemPriceError(null);
+    setItemDraft((current) => ({ ...current, product_id: productId, unit_price: "", line_total: "" }));
+    if (!productId) return;
+    try {
+      const prices = await listProductPrices(productId);
+      const today = new Date().toISOString().slice(0, 10);
+      const activePrices = prices.filter((price) => !price.valid_to || price.valid_to >= today);
+      const selectedPrice = activePrices.find((price) => price.price_list === "UNITARIO") ?? activePrices[0];
+      if (!selectedPrice) {
+        setItemPriceError("El producto no tiene precio vigente en productos.");
+        return;
+      }
+      setItemDraft((current) => ({ ...current, unit_price: String(selectedPrice.amount) }));
+      setBatchTotalTouched(false);
+    } catch (err) {
+      setItemPriceError(err instanceof Error ? err.message : "Error al cargar precio del producto");
+    }
   }
 
   function saveItemDraft() {
@@ -435,7 +458,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
               <span>Producto</span>
               <Combobox
                 value={itemDraft.product_id}
-                onChange={(value) => setItemDraft((current) => ({ ...current, product_id: value }))}
+                onChange={(value) => { void applyProductPrice(value); }}
                 options={productOptions}
                 placeholder="Buscar producto"
                 searchPlaceholder="SKU o nombre"
@@ -448,42 +471,27 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
               </label>
               <label className="block space-y-2 text-sm text-foreground">
                 <span>Precio unitario</span>
-                <Input value={itemDraft.unit_price} onChange={(e) => setItemDraft((current) => ({ ...current, unit_price: e.target.value }))} placeholder="0.00" />
+                <Input value={itemDraft.unit_price} readOnly disabled placeholder="Desde productos" />
               </label>
               <div className="space-y-2">
                 <label className="block space-y-2 text-sm text-foreground">
                   <span>Total</span>
                   <Input
                     value={itemDraft.line_total}
-                    onChange={(e) => {
-                      setBatchTotalTouched(true);
-                      setItemDraft((current) => ({ ...current, line_total: e.target.value }));
-                    }}
-                    placeholder="0.00"
+                    readOnly
+                    disabled
+                    placeholder="Calculado"
                   />
                 </label>
-                <div className="flex justify-end">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      if (inferredLineTotal === null) return;
-                      setBatchTotalTouched(false);
-                      setItemDraft((current) => ({ ...current, line_total: String(inferredLineTotal) }));
-                    }}
-                    disabled={inferredLineTotal === null}
-                  >
-                    Inferir
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">Se calcula como cantidad por precio unitario si lo dejas vacío.</p>
+                <p className="text-xs text-muted-foreground">Se calcula con el precio vigente de productos. No se edita en ventas.</p>
               </div>
             </div>
+            {itemPriceError ? <Alert title="Precio requerido">{itemPriceError}</Alert> : null}
             <div className="flex justify-end gap-3">
               <Button type="button" variant="secondary" onClick={() => setIsItemDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={!itemDraft.product_id}>
+              <Button type="submit" disabled={!itemDraft.product_id || !itemDraft.unit_price || itemPriceError !== null}>
                 Guardar
               </Button>
             </div>
