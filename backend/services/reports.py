@@ -18,6 +18,7 @@ def get_sales_orders_report(db: Session, *, tenant_id: str, start: datetime, end
             WHERE o.tenant_id = :tenant_id
               AND o.created_at >= :start
               AND o.created_at <= :end
+              AND o.status NOT IN ('DRAFT', 'CANCELLED')
             """
         ),
         {"tenant_id": tenant_id, "start": start, "end": end},
@@ -37,6 +38,7 @@ def get_sales_orders_report(db: Session, *, tenant_id: str, start: datetime, end
             WHERE o.tenant_id = :tenant_id
               AND o.created_at >= :start
               AND o.created_at <= :end
+              AND o.status NOT IN ('DRAFT', 'CANCELLED')
             GROUP BY i.product_id, p.sku, p.name
             ORDER BY amount DESC, p.name ASC
             """
@@ -51,12 +53,17 @@ def get_sales_orders_report(db: Session, *, tenant_id: str, start: datetime, end
               o.created_at,
               o.customer_name AS party_name,
               o.status,
-              COALESCE(SUM(i.line_total), 0) AS amount
+              CASE
+                WHEN o.status = 'CANCELLED' THEN 0
+                ELSE COALESCE(SUM(i.line_total), 0)
+              END AS amount,
+              CASE WHEN o.status = 'CANCELLED' THEN false ELSE true END AS counts_towards_total
             FROM ventas_orders o
             JOIN ventas_order_items i ON i.order_id = o.id
             WHERE o.tenant_id = :tenant_id
               AND o.created_at >= :start
               AND o.created_at <= :end
+              AND o.status != 'DRAFT'
             GROUP BY o.id, o.created_at, o.customer_name, o.status
             ORDER BY o.created_at DESC
             """
@@ -86,6 +93,7 @@ def get_sales_orders_report(db: Session, *, tenant_id: str, start: datetime, end
                 "party_name": row.party_name,
                 "status": row.status,
                 "amount": float(row.amount),
+                "counts_towards_total": bool(row.counts_towards_total),
             }
             for row in order_rows
         ],
