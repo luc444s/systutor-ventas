@@ -112,11 +112,14 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
   const customers = customersQuery.data?.items ?? [];
   const customerOptions = customers.map((customer) => ({
     value: customer.id,
-    label: customer.display_name,
+    label: customer.display_name ?? customer.legal_name ?? customer.document_number ?? "Sin nombre",
   }));
   const rucCustomerOptions = customers
     .filter((customer) => customer.document_type_code === "RUC" && customer.document_number)
-    .map((customer) => ({ value: customer.id, label: customer.display_name }));
+    .map((customer) => ({
+      value: customer.id,
+      label: customer.display_name ?? customer.legal_name ?? customer.document_number ?? "Sin nombre",
+    }));
   const productOptions = products.map((product) => ({ value: product.id, label: `${product.sku} · ${product.name}` }));
   const itemRows = createForm.items.map((item, index) => ({ ...item, index }));
   const inferredLineTotal = (() => {
