@@ -5,6 +5,8 @@ from datetime import date
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from plugins.stock.backend.common import StockActionContext
+from plugins.stock.backend.services.movements import sale_out_stock
 from plugins.ventas.backend.models import SalesOrder, SalesOrderEvent, SalesOrderItem
 
 VALID_STATUSES = ("DRAFT", "CONFIRMED", "PARTIAL", "DISPATCHED", "CLOSED", "CANCELLED")
@@ -317,9 +319,34 @@ def dispatch_order(
     db: Session,
     *,
     order: SalesOrder,
+    warehouse_id: str | None = None,
+    action_context: StockActionContext | None = None,
     user_id: str | None = None,
     reason: str | None = None,
 ) -> SalesOrder:
+    if warehouse_id is None or action_context is None:
+        raise ValueError("No hay almacén/sucursal para despachar")
+
+    for item in order.items:
+        remaining = float(item.quantity) - float(item.dispatched_qty)
+        if remaining <= 0:
+            continue
+        sale_out_stock(
+            db,
+            tenant_id=order.tenant_id,
+            product_id=item.product_id,
+            warehouse_id=warehouse_id,
+            quantity=remaining,
+            source="direct",
+            allocation_id=None,
+            reference_type="ventas_order_item",
+            reference_id=item.id,
+            idempotency_key=f"ventas-order-item:{item.id}:dispatch",
+            action_context=action_context,
+        )
+        item.dispatched_qty = float(item.dispatched_qty) + remaining
+        db.add(item)
+
     return transition(db, order=order, target="DISPATCHED", user_id=user_id, reason=reason)
 
 
