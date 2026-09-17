@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from plugins.ventas.backend.models import SalesOrder, SalesOrderEvent, SalesOrderItem
 
 VALID_STATUSES = ("DRAFT", "CONFIRMED", "PARTIAL", "DISPATCHED", "CLOSED", "CANCELLED")
+DOCUMENT_TYPES = ("FACTURA", "BOLETA")
 TRANSITIONS: dict[str, set[str]] = {
     "DRAFT": {"CONFIRMED", "CANCELLED"},
     "CONFIRMED": {"PARTIAL", "DISPATCHED", "CANCELLED", "CLOSED"},
@@ -69,6 +70,49 @@ def _base_query(tenant_id: str, status: str | None = None, customer_id: str | No
     return stmt
 
 
+def _normalize_optional(value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = value.strip()
+    return value or None
+
+
+def _get_customer_document(db: Session, *, tenant_id: str, customer_id: str) -> tuple[str | None, str | None]:
+    row = db.execute(
+        text(
+            """
+            SELECT document_type_code, document_number
+            FROM crm_customers
+            WHERE id = :customer_id AND tenant_id = :tenant_id
+            """
+        ),
+        {"customer_id": customer_id, "tenant_id": tenant_id},
+    ).first()
+    if row is None:
+        raise ValueError("Cliente no encontrado")
+    return row.document_type_code, row.document_number
+
+
+def _validate_order_customer(
+    db: Session,
+    *,
+    tenant_id: str,
+    document_type: str,
+    customer_id: str | None,
+) -> None:
+    if document_type not in DOCUMENT_TYPES:
+        raise ValueError("Tipo de documento de venta inválido")
+    if document_type == "BOLETA":
+        return
+    if customer_id is None:
+        raise ValueError("La factura requiere un cliente RUC")
+    customer_document_type, customer_document_number = _get_customer_document(
+        db, tenant_id=tenant_id, customer_id=customer_id
+    )
+    if customer_document_type != "RUC" or not _normalize_optional(customer_document_number):
+        raise ValueError("La factura requiere un cliente con RUC")
+
+
 def list_orders(
     db: Session,
     *,
@@ -101,17 +145,26 @@ def create_order(
     db: Session,
     *,
     tenant_id: str,
-    customer_id: str,
+    document_type: str,
+    customer_id: str | None,
     customer_name: str | None,
+    customer_document_type: str | None,
+    customer_document_number: str | None,
     items_payload: list[dict],
     expected_date: date | None,
     notes: str | None,
     created_by: str,
 ) -> SalesOrder:
+    document_type = document_type.strip().upper()
+    customer_id = _normalize_optional(customer_id)
+    _validate_order_customer(db, tenant_id=tenant_id, document_type=document_type, customer_id=customer_id)
     order = SalesOrder(
         tenant_id=tenant_id,
+        document_type=document_type,
         customer_id=customer_id,
-        customer_name=customer_name,
+        customer_name=_normalize_optional(customer_name),
+        customer_document_type=_normalize_optional(customer_document_type),
+        customer_document_number=_normalize_optional(customer_document_number),
         status="DRAFT",
         order_date=date.today(),
         expected_date=expected_date,
@@ -145,15 +198,29 @@ def update_order(
     db: Session,
     *,
     order: SalesOrder,
+    tenant_id: str,
     payload: dict,
 ) -> SalesOrder:
     if order.status != "DRAFT":
         raise ValueError("Solo se puede editar un pedido en estado DRAFT")
 
-    if "customer_id" in payload and payload["customer_id"] is not None:
-        order.customer_id = payload["customer_id"]
+    document_type = payload.get("document_type", order.document_type)
+    if isinstance(document_type, str):
+        document_type = document_type.strip().upper()
+    customer_id = payload.get("customer_id", order.customer_id)
+    customer_id = _normalize_optional(customer_id)
+    _validate_order_customer(db, tenant_id=tenant_id, document_type=document_type, customer_id=customer_id)
+
+    if "document_type" in payload:
+        order.document_type = document_type
+    if "customer_id" in payload:
+        order.customer_id = customer_id
     if "customer_name" in payload:
-        order.customer_name = payload["customer_name"]
+        order.customer_name = _normalize_optional(payload["customer_name"])
+    if "customer_document_type" in payload:
+        order.customer_document_type = _normalize_optional(payload["customer_document_type"])
+    if "customer_document_number" in payload:
+        order.customer_document_number = _normalize_optional(payload["customer_document_number"])
     for field in ("expected_date", "notes"):
         if field in payload:
             setattr(order, field, payload[field])

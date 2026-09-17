@@ -55,11 +55,22 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
     line_total: "",
   });
   const [createForm, setCreateForm] = useState<{
+    document_type: "FACTURA" | "BOLETA";
     customer_id: string;
     customer_name: string;
-    items: OrderItemPayload[];
+    customer_document_type: string;
+    customer_document_number: string;
+    items: SalesOrderItemPayload[];
     notes: string;
-  }>({ customer_id: "", customer_name: "", items: [], notes: "" });
+  }>({
+    document_type: "FACTURA",
+    customer_id: "",
+    customer_name: "",
+    customer_document_type: "",
+    customer_document_number: "",
+    items: [],
+    notes: "",
+  });
 
   const ordersQuery = useQuery({
     queryKey: ["ventas", "orders", { status: statusFilter, page }],
@@ -73,24 +84,39 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
   const createMut = useMutation({
     mutationFn: () =>
       createOrder({
-        customer_id: createForm.customer_id,
+        document_type: createForm.document_type,
+        customer_id: createForm.customer_id || null,
         customer_name: createForm.customer_name || null,
+        customer_document_type: createForm.customer_document_type || null,
+        customer_document_number: createForm.customer_document_number || null,
         items: createForm.items,
         notes: createForm.notes || null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ventas", "orders"] });
       setIsCreateOpen(false);
-      setCreateForm({ customer_id: "", customer_name: "", items: [], notes: "" });
+      setCreateForm({
+        document_type: "FACTURA",
+        customer_id: "",
+        customer_name: "",
+        customer_document_type: "",
+        customer_document_number: "",
+        items: [],
+        notes: "",
+      });
       setError(null);
     },
     onError: (err) => setError(err instanceof Error ? err.message : "Error al crear pedido"),
   });
 
-  const customerOptions = (customersQuery.data?.items ?? []).map((customer) => ({
+  const customers = customersQuery.data?.items ?? [];
+  const customerOptions = customers.map((customer) => ({
     value: customer.id,
     label: customer.display_name,
   }));
+  const rucCustomerOptions = customers
+    .filter((customer) => customer.document_type_code === "RUC" && customer.document_number)
+    .map((customer) => ({ value: customer.id, label: customer.display_name }));
   const productOptions = products.map((product) => ({ value: product.id, label: `${product.sku} · ${product.name}` }));
   const itemRows = createForm.items.map((item, index) => ({ ...item, index }));
   const inferredLineTotal = (() => {
@@ -171,7 +197,15 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
             </Link>
             <Button
               onClick={() => {
-                setCreateForm({ customer_id: "", customer_name: "", items: [], notes: "" });
+                setCreateForm({
+                  document_type: "FACTURA",
+                  customer_id: "",
+                  customer_name: "",
+                  customer_document_type: "",
+                  customer_document_number: "",
+                  items: [],
+                  notes: "",
+                });
                 setError(null);
                 setIsCreateOpen(true);
               }}
@@ -248,22 +282,81 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
             }}
           >
             <label className="block space-y-2 text-sm text-foreground">
-              <span>Cliente</span>
-              <Combobox
-                value={createForm.customer_id}
-                onChange={(value) => {
-                  const selected = (customersQuery.data?.items ?? []).find((customer) => customer.id === value);
+              <span>Tipo de documento</span>
+              <select
+                value={createForm.document_type}
+                onChange={(e) => {
+                  const documentType = e.target.value as "FACTURA" | "BOLETA";
                   setCreateForm((current) => ({
                     ...current,
-                    customer_id: value,
-                    customer_name: selected?.display_name ?? selected?.legal_name ?? "",
+                    document_type: documentType,
+                    customer_id: "",
+                    customer_name: "",
+                    customer_document_type: "",
+                    customer_document_number: "",
                   }));
                 }}
-                options={customerOptions}
-                placeholder="Seleccionar cliente"
-                searchPlaceholder="Buscar cliente"
-              />
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="FACTURA">Factura</option>
+                <option value="BOLETA">Boleta</option>
+              </select>
             </label>
+            {createForm.document_type === "FACTURA" ? (
+              <label className="block space-y-2 text-sm text-foreground">
+                <span>Cliente RUC</span>
+                <Combobox
+                  value={createForm.customer_id}
+                  onChange={(value) => {
+                    const selected = customers.find((customer) => customer.id === value);
+                    setCreateForm((current) => ({
+                      ...current,
+                      customer_id: value,
+                      customer_name: selected?.display_name ?? selected?.legal_name ?? "",
+                    }));
+                  }}
+                  options={rucCustomerOptions}
+                  placeholder="Seleccionar cliente"
+                  searchPlaceholder="Buscar cliente"
+                />
+              </label>
+            ) : (
+              <div className="space-y-4">
+                <label className="block space-y-2 text-sm text-foreground">
+                  <span>Cliente registrado opcional</span>
+                  <Combobox
+                    value={createForm.customer_id}
+                    onChange={(value) => {
+                      const selected = customers.find((customer) => customer.id === value);
+                      setCreateForm((current) => ({
+                        ...current,
+                        customer_id: value,
+                        customer_name: selected?.display_name ?? selected?.legal_name ?? current.customer_name,
+                        customer_document_type: selected?.document_type_code ?? current.customer_document_type,
+                        customer_document_number: selected?.document_number ?? current.customer_document_number,
+                      }));
+                    }}
+                    options={customerOptions}
+                    placeholder="Sin cliente registrado"
+                    searchPlaceholder="Buscar cliente"
+                  />
+                </label>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <label className="block space-y-2 text-sm text-foreground">
+                    <span>Nombre del cliente</span>
+                    <Input value={createForm.customer_name} onChange={(e) => setCreateForm((current) => ({ ...current, customer_name: e.target.value }))} />
+                  </label>
+                  <label className="block space-y-2 text-sm text-foreground">
+                    <span>Tipo doc.</span>
+                    <Input value={createForm.customer_document_type} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_type: e.target.value }))} placeholder="DNI" />
+                  </label>
+                  <label className="block space-y-2 text-sm text-foreground">
+                    <span>Número doc.</span>
+                    <Input value={createForm.customer_document_number} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_number: e.target.value }))} />
+                  </label>
+                </div>
+              </div>
+            )}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm text-foreground">Productos</span>
@@ -314,7 +407,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
               <Button type="button" variant="secondary" onClick={() => setIsCreateOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={createMut.isPending}>
+              <Button type="submit" disabled={createMut.isPending || (createForm.document_type === "FACTURA" && !createForm.customer_id)}>
                 {createMut.isPending ? "Creando..." : "Crear pedido"}
               </Button>
             </div>

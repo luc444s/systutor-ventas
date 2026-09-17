@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -13,16 +14,22 @@ class SalesOrderItemCreateRequest(BaseModel):
 
 
 class SalesOrderCreateRequest(BaseModel):
-    customer_id: str
+    document_type: Literal["FACTURA", "BOLETA"] = "FACTURA"
+    customer_id: str | None = None
     customer_name: str | None = None
+    customer_document_type: str | None = None
+    customer_document_number: str | None = None
     expected_date: date | None = None
     notes: str | None = None
     items: list[SalesOrderItemCreateRequest] = Field(min_length=1)
 
 
 class SalesOrderUpdateRequest(BaseModel):
+    document_type: Literal["FACTURA", "BOLETA"] | None = None
     customer_id: str | None = None
     customer_name: str | None = None
+    customer_document_type: str | None = None
+    customer_document_number: str | None = None
     expected_date: date | None = None
     notes: str | None = None
     items: list[SalesOrderItemCreateRequest] | None = None
@@ -58,7 +65,10 @@ class SalesOrderRead(BaseModel):
 
     id: str
     customer: SalesOrderCustomerRead | None
+    document_type: str
     customer_name: str | None
+    customer_document_type: str | None
+    customer_document_number: str | None
     status: str
     order_date: date
     expected_date: date | None

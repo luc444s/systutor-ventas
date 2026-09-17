@@ -37,13 +37,16 @@ class SalesOrder(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
-    customer_id: Mapped[str] = mapped_column(
-        ForeignKey("crm_customers.id"), nullable=False, index=True
+    customer_id: Mapped[str | None] = mapped_column(
+        ForeignKey("crm_customers.id"), nullable=True, index=True
     )
     source_quote_id: Mapped[str | None] = mapped_column(
         ForeignKey("ventas_quote_drafts.id"), nullable=True, index=True
     )
+    document_type: Mapped[str] = mapped_column(String(20), nullable=False, default="FACTURA")
     customer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    customer_document_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    customer_document_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="DRAFT", index=True)
     order_date: Mapped[date] = mapped_column(Date, nullable=False, default=date.today, index=True)
     expected_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)

@@ -34,7 +34,10 @@ def _serialize_order(order: SalesOrder) -> dict:
         "customer": {"id": order.customer_id, "name": order.customer_name}
         if order.customer_id
         else None,
+        "document_type": order.document_type,
         "customer_name": order.customer_name,
+        "customer_document_type": order.customer_document_type,
+        "customer_document_number": order.customer_document_number,
         "status": order.status,
         "order_date": order.order_date,
         "expected_date": order.expected_date,
@@ -103,16 +106,22 @@ def create_order_endpoint(
     db: Session = DB_SESSION,
     tenant_context: TenantContext = TENANT_CONTEXT,
 ) -> SalesOrderRead:
-    order = orders.create_order(
-        db,
-        tenant_id=tenant_context.current_tenant_id,
-        customer_id=payload.customer_id,
-        customer_name=payload.customer_name,
-        items_payload=[item.model_dump() for item in payload.items],
-        expected_date=payload.expected_date,
-        notes=payload.notes,
-        created_by=tenant_context.current_user_id,
-    )
+    try:
+        order = orders.create_order(
+            db,
+            tenant_id=tenant_context.current_tenant_id,
+            document_type=payload.document_type,
+            customer_id=payload.customer_id,
+            customer_name=payload.customer_name,
+            customer_document_type=payload.customer_document_type,
+            customer_document_number=payload.customer_document_number,
+            items_payload=[item.model_dump() for item in payload.items],
+            expected_date=payload.expected_date,
+            notes=payload.notes,
+            created_by=tenant_context.current_user_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     db.commit()
     return SalesOrderRead.model_validate(_serialize_order(order))
 
@@ -140,7 +149,12 @@ def update_order(
     if order is None:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
     try:
-        order = orders.update_order(db, order=order, payload=payload.model_dump(exclude_unset=True))
+        order = orders.update_order(
+            db,
+            order=order,
+            tenant_id=tenant_context.current_tenant_id,
+            payload=payload.model_dump(exclude_unset=True),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     db.commit()

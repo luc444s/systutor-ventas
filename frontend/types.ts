@@ -24,7 +24,10 @@ export type SalesOrderEvent = {
 export type SalesOrder = {
   id: string;
   customer: SalesOrderCustomer | null;
+  document_type: "FACTURA" | "BOLETA";
   customer_name: string | null;
+  customer_document_type: string | null;
+  customer_document_number: string | null;
   status: string;
   order_date: string;
   expected_date: string | null;
@@ -54,8 +57,11 @@ export type SalesOrderItemPayload = {
 };
 
 export type SalesOrderCreatePayload = {
-  customer_id: string;
+  document_type: "FACTURA" | "BOLETA";
+  customer_id?: string | null;
   customer_name?: string | null;
+  customer_document_type?: string | null;
+  customer_document_number?: string | null;
   expected_date?: string | null;
   notes?: string | null;
   items: SalesOrderItemPayload[];
