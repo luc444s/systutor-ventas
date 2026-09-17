@@ -16,9 +16,11 @@ import type {
   SalesOrderDetail,
   SalesOrderPage,
   SalesOrderUpdatePayload,
+  SalesOrdersReport,
 } from "./types";
 
 const BASE = "/api/v1/plugins/ventas/orders";
+const REPORT_BASE = "/api/v1/plugins/ventas/reports";
 
 export function listOrders(params: Record<string, unknown> = {}) {
   return apiRequest<SalesOrderPage>(`${BASE}${buildQuery(params)}`);
@@ -65,4 +67,8 @@ export function closeOrder(id: string, reason: string) {
     method: "POST",
     body: JSON.stringify({ reason }),
   });
+}
+
+export function getSalesOrdersReport(params: { from: string; to: string }) {
+  return apiRequest<SalesOrdersReport>(`${REPORT_BASE}/orders${buildQuery(params)}`);
 }

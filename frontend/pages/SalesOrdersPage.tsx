@@ -6,12 +6,14 @@ import { Link } from "../../../../apps/web/src/lib/router";
 import { listAllProducts } from "../../../productos/frontend/api";
 import { confirmOrder, cancelOrder, closeOrder, dispatchOrder } from "../api";
 import { OrdersPanel } from "./sales/OrdersPanel";
+import { SalesReportDialog } from "./sales/SalesReportDialog";
 import type { SalesOrder } from "../types";
 
 export function SalesOrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [launcherOrder, setLauncherOrder] = useState<SalesOrder | null>(null);
   const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
+  const [isReportOpen, setIsReportOpen] = useState(false);
   const [closeReason, setCloseReason] = useState("");
   const queryClient = useQueryClient();
 
@@ -78,7 +80,9 @@ export function SalesOrdersPage() {
 
   return (
     <>
-      <OrdersPanel error={error} setError={setError} products={products} onOrderClick={openLauncher} />
+      <OrdersPanel error={error} setError={setError} products={products} onOrderClick={openLauncher} onOpenReport={() => setIsReportOpen(true)} />
+
+      <SalesReportDialog open={isReportOpen} onClose={() => setIsReportOpen(false)} />
 
       <Dialog
         open={launcherOrder !== null}

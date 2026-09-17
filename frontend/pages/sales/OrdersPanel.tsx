@@ -38,9 +38,10 @@ type OrdersPanelProps = {
   setError: (value: string | null) => void;
   products: ProductListItem[];
   onOrderClick: (order: SalesOrder) => void;
+  onOpenReport: () => void;
 };
 
-export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersPanelProps) {
+export function OrdersPanel({ error, setError, products, onOrderClick, onOpenReport }: OrdersPanelProps) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -218,6 +219,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick }: OrdersP
         description="Gestiona órdenes de clientes y cruza el flujo comercial con CRM, inventario y logística."
         actions={
           <div className="flex gap-2">
+            <Button variant="secondary" onClick={onOpenReport}>Reporte de ventas</Button>
             <Link to="/app/crm/customers">
               <Button variant="secondary">Clientes</Button>
             </Link>
