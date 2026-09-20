@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "../../../../apps/web/src/
 import { useState } from "react";
 import { Button } from "@systutor/shell/ui/button";
 import { Dialog } from "@systutor/shell/ui/dialog";
-import { Link } from "../../../../apps/web/src/lib/router";
 import { listAllProducts } from "../../../productos/frontend/api";
 import { confirmOrder, cancelOrder, closeOrder, dispatchOrder } from "../api";
 import { OrdersPanel } from "./sales/OrdersPanel";
@@ -142,17 +141,6 @@ export function SalesOrdersPage() {
                   {cancelMut.isPending ? "Cancelando..." : "Cancelar"}
                 </Button>
               ) : null}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Fronteras</p>
-            <div className="grid gap-3">
-              <Link to="/app/crm/customers">
-                <Button type="button" variant="secondary" className="w-full">
-                  Clientes
-                </Button>
-              </Link>
             </div>
           </div>
         </div>
