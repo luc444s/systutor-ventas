@@ -49,6 +49,7 @@ def _serialize_order(order: SalesOrder) -> dict:
         "customer_name": order.customer_name,
         "customer_document_type": order.customer_document_type,
         "customer_document_number": order.customer_document_number,
+        "customer_address": order.customer_address,
         "status": order.status,
         "order_date": order.order_date,
         "expected_date": order.expected_date,
@@ -72,6 +73,7 @@ def _serialize_order_detail(order: SalesOrder) -> dict:
             "quantity": float(item.quantity),
             "unit_price": float(item.unit_price),
             "line_total": float(item.line_total),
+            "tax_rate": float(item.tax_rate),
             "dispatched_qty": float(item.dispatched_qty),
         }
         for item in order.items  # type: ignore[attr-defined]
@@ -130,6 +132,7 @@ def create_order_endpoint(
             customer_name=payload.customer_name,
             customer_document_type=payload.customer_document_type,
             customer_document_number=payload.customer_document_number,
+            customer_address=payload.customer_address,
             items_payload=[item.model_dump() for item in payload.items],
             expected_date=payload.expected_date,
             notes=payload.notes,

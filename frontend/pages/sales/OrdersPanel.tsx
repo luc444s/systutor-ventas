@@ -12,7 +12,7 @@ import { CommerceSection } from "../../../../commerce/frontend/components";
 import { listCustomers } from "../../../../crm/frontend/api";
 import { listAllProducts, listProductPrices } from "../../../../productos/frontend/api";
 import { createOrder, listOrders } from "../../api";
-import type { SalesOrder, SalesOrderItemPayload } from "../../types";
+import type { SalesDocumentType, SalesOrder, SalesOrderItemPayload } from "../../types";
 import type { ProductListItem } from "../../../../productos/frontend/types";
 
 const STATUS_BADGE: Record<string, string> = {
@@ -50,26 +50,29 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null);
   const [batchTotalTouched, setBatchTotalTouched] = useState(false);
   const [itemPriceError, setItemPriceError] = useState<string | null>(null);
-  const [itemDraft, setItemDraft] = useState<{ product_id: string; quantity: string; unit_price: string; line_total: string }>({
+  const [itemDraft, setItemDraft] = useState<{ product_id: string; quantity: string; unit_price: string; line_total: string; tax_rate: string }>({
     product_id: "",
     quantity: "1",
     unit_price: "",
     line_total: "",
+    tax_rate: "18",
   });
   const [createForm, setCreateForm] = useState<{
-    document_type: "FACTURA" | "BOLETA";
+    document_type: SalesDocumentType;
     customer_id: string;
     customer_name: string;
     customer_document_type: string;
     customer_document_number: string;
+    customer_address: string;
     items: SalesOrderItemPayload[];
     notes: string;
   }>({
-    document_type: "FACTURA",
+    document_type: "NOTA_VENTA",
     customer_id: "",
     customer_name: "",
     customer_document_type: "",
     customer_document_number: "",
+    customer_address: "",
     items: [],
     notes: "",
   });
@@ -91,6 +94,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
         customer_name: createForm.customer_name || null,
         customer_document_type: createForm.customer_document_type || null,
         customer_document_number: createForm.customer_document_number || null,
+        customer_address: createForm.customer_address || null,
         items: createForm.items,
         notes: createForm.notes || null,
       }),
@@ -98,11 +102,12 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
       queryClient.invalidateQueries({ queryKey: ["ventas", "orders"] });
       setIsCreateOpen(false);
       setCreateForm({
-        document_type: "FACTURA",
+        document_type: "NOTA_VENTA",
         customer_id: "",
         customer_name: "",
         customer_document_type: "",
         customer_document_number: "",
+        customer_address: "",
         items: [],
         notes: "",
       });
@@ -124,6 +129,20 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
     }));
   const productOptions = products.map((product) => ({ value: product.id, label: `${product.sku} · ${product.name}` }));
   const itemRows = createForm.items.map((item, index) => ({ ...item, index }));
+  const fiscalTotals = createForm.items.reduce(
+    (totals, item) => {
+      const lineTotal = Number(item.line_total ?? item.quantity * item.unit_price);
+      const taxRate = Number(item.tax_rate ?? 18);
+      const taxable = taxRate === 0 ? lineTotal : lineTotal / (1 + taxRate / 100);
+      const igv = lineTotal - taxable;
+      return {
+        taxable: totals.taxable + taxable,
+        igv: totals.igv + igv,
+        total: totals.total + lineTotal,
+      };
+    },
+    { taxable: 0, igv: 0, total: 0 },
+  );
   const inferredLineTotal = (() => {
     const quantity = Number(itemDraft.quantity.trim().replace(",", "."));
     const unitPrice = Number(itemDraft.unit_price.trim().replace(",", "."));
@@ -144,7 +163,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
 
   function openNewItemDialog() {
     setEditingItemIndex(null);
-    setItemDraft({ product_id: "", quantity: "1", unit_price: "", line_total: "" });
+    setItemDraft({ product_id: "", quantity: "1", unit_price: "", line_total: "", tax_rate: "18" });
     setBatchTotalTouched(false);
     setItemPriceError(null);
     setIsItemDialogOpen(true);
@@ -159,6 +178,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
       quantity: String(item.quantity),
       unit_price: String(item.unit_price),
       line_total: String(item.line_total ?? Number((item.quantity * item.unit_price).toFixed(2))),
+      tax_rate: String(item.tax_rate ?? 18),
     });
     setBatchTotalTouched(false);
     setItemPriceError(null);
@@ -189,12 +209,14 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
     const normalizedUnitPrice = itemDraft.unit_price.trim().replace(",", ".");
     const normalizedQuantity = itemDraft.quantity.trim().replace(",", ".");
     const normalizedLineTotal = itemDraft.line_total.trim().replace(",", ".");
+    const parsedTaxRate = Number(itemDraft.tax_rate.trim().replace(",", "."));
     const parsedLineTotal = normalizedLineTotal ? Number(normalizedLineTotal) : inferredLineTotal;
     const nextItem: SalesOrderItemPayload = {
       product_id: itemDraft.product_id,
       quantity: Number(normalizedQuantity) || 0,
       unit_price: Number(normalizedUnitPrice) || 0,
       line_total: parsedLineTotal ?? undefined,
+      tax_rate: Number.isFinite(parsedTaxRate) ? parsedTaxRate : 18,
     };
     setCreateForm((current) => {
       const items = [...current.items];
@@ -226,11 +248,12 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
             <Button
               onClick={() => {
                 setCreateForm({
-                  document_type: "FACTURA",
+                  document_type: "NOTA_VENTA",
                   customer_id: "",
                   customer_name: "",
                   customer_document_type: "",
                   customer_document_number: "",
+                  customer_address: "",
                   items: [],
                   notes: "",
                 });
@@ -315,7 +338,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
               <select
                 value={createForm.document_type}
                 onChange={(e) => {
-                  const documentType = e.target.value as "FACTURA" | "BOLETA";
+                  const documentType = e.target.value as SalesDocumentType;
                   setCreateForm((current) => ({
                     ...current,
                     document_type: documentType,
@@ -323,32 +346,53 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                     customer_name: "",
                     customer_document_type: "",
                     customer_document_number: "",
+                    customer_address: "",
                   }));
                 }}
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="FACTURA">Factura</option>
                 <option value="BOLETA">Boleta</option>
+                <option value="NOTA_VENTA">Nota de venta</option>
               </select>
             </label>
             {createForm.document_type === "FACTURA" ? (
-              <label className="block space-y-2 text-sm text-foreground">
-                <span>Cliente RUC</span>
-                <Combobox
-                  value={createForm.customer_id}
-                  onChange={(value) => {
-                    const selected = customers.find((customer) => customer.id === value);
-                    setCreateForm((current) => ({
-                      ...current,
-                      customer_id: value,
-                      customer_name: selected?.display_name ?? selected?.legal_name ?? "",
-                    }));
-                  }}
-                  options={rucCustomerOptions}
-                  placeholder="Seleccionar cliente"
-                  searchPlaceholder="Buscar cliente"
-                />
-              </label>
+              <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-4">
+                <label className="block space-y-2 text-sm text-foreground">
+                  <span>Cliente RUC registrado opcional</span>
+                  <Combobox
+                    value={createForm.customer_id}
+                    onChange={(value) => {
+                      const selected = customers.find((customer) => customer.id === value);
+                      setCreateForm((current) => ({
+                        ...current,
+                        customer_id: value,
+                        customer_name: selected?.display_name ?? selected?.legal_name ?? current.customer_name,
+                        customer_document_type: selected?.document_type_code ?? (current.customer_document_type || "RUC"),
+                        customer_document_number: selected?.document_number ?? current.customer_document_number,
+                        customer_address: selected?.fiscal_address_summary ?? current.customer_address,
+                      }));
+                    }}
+                    options={rucCustomerOptions}
+                    placeholder="Usar cliente existente"
+                    searchPlaceholder="Buscar cliente"
+                  />
+                </label>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="block space-y-2 text-sm text-foreground">
+                    <span>RUC *</span>
+                    <Input value={createForm.customer_document_number} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_number: e.target.value }))} placeholder="11 dígitos" />
+                  </label>
+                  <label className="block space-y-2 text-sm text-foreground">
+                    <span>Razón social / nombre completo *</span>
+                    <Input value={createForm.customer_name} onChange={(e) => setCreateForm((current) => ({ ...current, customer_name: e.target.value }))} />
+                  </label>
+                </div>
+                <label className="block space-y-2 text-sm text-foreground">
+                  <span>Dirección fiscal</span>
+                  <Input value={createForm.customer_address} onChange={(e) => setCreateForm((current) => ({ ...current, customer_address: e.target.value }))} placeholder="Dirección fiscal del cliente" />
+                </label>
+              </div>
             ) : (
               <div className="space-y-4">
                 <label className="block space-y-2 text-sm text-foreground">
@@ -363,6 +407,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                         customer_name: selected?.display_name ?? selected?.legal_name ?? current.customer_name,
                         customer_document_type: selected?.document_type_code ?? current.customer_document_type,
                         customer_document_number: selected?.document_number ?? current.customer_document_number,
+                        customer_address: selected?.fiscal_address_summary ?? current.customer_address,
                       }));
                     }}
                     options={customerOptions}
@@ -382,6 +427,10 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                   <label className="block space-y-2 text-sm text-foreground">
                     <span>Número doc.</span>
                     <Input value={createForm.customer_document_number} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_number: e.target.value }))} />
+                  </label>
+                  <label className="block space-y-2 text-sm text-foreground md:col-span-3">
+                    <span>Dirección</span>
+                    <Input value={createForm.customer_address} onChange={(e) => setCreateForm((current) => ({ ...current, customer_address: e.target.value }))} />
                   </label>
                 </div>
               </div>
@@ -403,6 +452,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                   },
                   { key: "quantity", header: "Cantidad", render: (row: (typeof itemRows)[number]) => row.quantity },
                   { key: "unit_price", header: "Precio unitario", render: (row: (typeof itemRows)[number]) => row.unit_price },
+                  { key: "tax_rate", header: "IGV %", render: (row: (typeof itemRows)[number]) => row.tax_rate ?? 18 },
                   {
                     key: "line_total",
                     header: "Total",
@@ -428,6 +478,20 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                 emptyMessage="Todavía no agregaste productos."
               />
             </div>
+            <div className="grid gap-3 rounded-lg border border-border bg-muted/20 p-4 text-sm md:grid-cols-3">
+              <div>
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Op. gravada</p>
+                <p className="font-semibold">S/ {fiscalTotals.taxable.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">IGV</p>
+                <p className="font-semibold">S/ {fiscalTotals.igv.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Total</p>
+                <p className="font-semibold">S/ {fiscalTotals.total.toFixed(2)}</p>
+              </div>
+            </div>
             <label className="block space-y-2 text-sm text-foreground">
               <span>Notas</span>
               <Input value={createForm.notes} onChange={(e) => setCreateForm((current) => ({ ...current, notes: e.target.value }))} />
@@ -436,7 +500,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
               <Button type="button" variant="secondary" onClick={() => setIsCreateOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={createMut.isPending || (createForm.document_type === "FACTURA" && !createForm.customer_id)}>
+              <Button type="submit" disabled={createMut.isPending || (createForm.document_type === "FACTURA" && (!createForm.customer_document_number || !createForm.customer_name))}>
                 {createMut.isPending ? "Creando..." : "Crear pedido"}
               </Button>
             </div>
@@ -474,19 +538,22 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
               </label>
               <label className="block space-y-2 text-sm text-foreground">
                 <span>Precio unitario</span>
-                <Input value={itemDraft.unit_price} readOnly disabled placeholder="Desde productos" />
+                <Input value={itemDraft.unit_price} onChange={(e) => { setItemPriceError(null); setItemDraft((current) => ({ ...current, unit_price: e.target.value })); }} placeholder="Precio con IGV" />
+              </label>
+              <label className="block space-y-2 text-sm text-foreground">
+                <span>IGV %</span>
+                <Input value={itemDraft.tax_rate} onChange={(e) => setItemDraft((current) => ({ ...current, tax_rate: e.target.value }))} placeholder="18" />
               </label>
               <div className="space-y-2">
                 <label className="block space-y-2 text-sm text-foreground">
                   <span>Total</span>
                   <Input
                     value={itemDraft.line_total}
-                    readOnly
-                    disabled
-                    placeholder="Calculado"
+                    onChange={(e) => { setBatchTotalTouched(true); setItemDraft((current) => ({ ...current, line_total: e.target.value })); }}
+                    placeholder="Total con IGV"
                   />
                 </label>
-                <p className="text-xs text-muted-foreground">Se calcula con el precio vigente de productos. No se edita en ventas.</p>
+                <p className="text-xs text-muted-foreground">Se autocalcula con cantidad y precio, pero puedes modificarlo.</p>
               </div>
             </div>
             {itemPriceError ? <Alert title="Precio requerido">{itemPriceError}</Alert> : null}
@@ -494,7 +561,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
               <Button type="button" variant="secondary" onClick={() => setIsItemDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={!itemDraft.product_id || !itemDraft.unit_price || itemPriceError !== null}>
+              <Button type="submit" disabled={!itemDraft.product_id || !itemDraft.unit_price}>
                 Guardar
               </Button>
             </div>

@@ -10,7 +10,7 @@ from plugins.stock.backend.services.movements import sale_out_stock
 from plugins.ventas.backend.models import SalesOrder, SalesOrderEvent, SalesOrderItem
 
 VALID_STATUSES = ("DRAFT", "CONFIRMED", "PARTIAL", "DISPATCHED", "CLOSED", "CANCELLED")
-DOCUMENT_TYPES = ("FACTURA", "BOLETA")
+DOCUMENT_TYPES = ("FACTURA", "BOLETA", "NOTA_VENTA")
 TRANSITIONS: dict[str, set[str]] = {
     "DRAFT": {"CONFIRMED", "CANCELLED"},
     "CONFIRMED": {"PARTIAL", "DISPATCHED", "CANCELLED", "CLOSED"},
@@ -79,20 +79,42 @@ def _normalize_optional(value: str | None) -> str | None:
     return value or None
 
 
-def _get_customer_document(db: Session, *, tenant_id: str, customer_id: str) -> tuple[str | None, str | None]:
+def _get_customer_document(db: Session, *, tenant_id: str, customer_id: str) -> tuple[str | None, str | None, str | None]:
     row = db.execute(
         text(
             """
-            SELECT document_type_code, document_number
-            FROM crm_customers
-            WHERE id = :customer_id AND tenant_id = :tenant_id
+            SELECT
+                c.document_type_code,
+                c.document_number,
+                COALESCE(
+                    NULLIF(fiscal.formatted_address, ''),
+                    NULLIF(fiscal.line1, ''),
+                    NULLIF(commercial.formatted_address, ''),
+                    NULLIF(commercial.line1, '')
+                ) AS fiscal_address
+            FROM crm_customers c
+            LEFT JOIN crm_customer_addresses fiscal
+                ON fiscal.id = c.fiscal_address_id
+                AND fiscal.tenant_id = c.tenant_id
+                AND fiscal.is_active = TRUE
+            LEFT JOIN LATERAL (
+                SELECT formatted_address, line1
+                FROM crm_customer_addresses
+                WHERE customer_id = c.id
+                  AND tenant_id = c.tenant_id
+                  AND is_active = TRUE
+                  AND address_type = 'COMERCIAL'
+                ORDER BY created_at ASC
+                LIMIT 1
+            ) commercial ON TRUE
+            WHERE c.id = :customer_id AND c.tenant_id = :tenant_id
             """
         ),
         {"customer_id": customer_id, "tenant_id": tenant_id},
     ).first()
     if row is None:
         raise ValueError("Cliente no encontrado")
-    return row.document_type_code, row.document_number
+    return row.document_type_code, row.document_number, row.fiscal_address
 
 
 def _get_product_unit_price(db: Session, *, tenant_id: str, product_id: str) -> float:
@@ -123,18 +145,22 @@ def _validate_order_customer(
     tenant_id: str,
     document_type: str,
     customer_id: str | None,
+    customer_name: str | None,
+    customer_document_number: str | None,
 ) -> None:
     if document_type not in DOCUMENT_TYPES:
         raise ValueError("Tipo de documento de venta inválido")
-    if document_type == "BOLETA":
+    if document_type in ("BOLETA", "NOTA_VENTA"):
         return
-    if customer_id is None:
-        raise ValueError("La factura requiere un cliente RUC")
-    customer_document_type, customer_document_number = _get_customer_document(
-        db, tenant_id=tenant_id, customer_id=customer_id
-    )
-    if customer_document_type != "RUC" or not _normalize_optional(customer_document_number):
-        raise ValueError("La factura requiere un cliente con RUC")
+    document_number = _normalize_optional(customer_document_number)
+    if customer_id and not document_number:
+        _customer_document_type, document_number, _customer_address = _get_customer_document(
+            db, tenant_id=tenant_id, customer_id=customer_id
+        )
+    if not document_number or len(document_number) != 11 or not document_number.isdigit():
+        raise ValueError("La factura requiere RUC de 11 dígitos")
+    if not _normalize_optional(customer_name):
+        raise ValueError("La factura requiere razón social del cliente")
 
 
 def list_orders(
@@ -174,6 +200,7 @@ def create_order(
     customer_name: str | None,
     customer_document_type: str | None,
     customer_document_number: str | None,
+    customer_address: str | None,
     items_payload: list[dict],
     expected_date: date | None,
     notes: str | None,
@@ -181,7 +208,25 @@ def create_order(
 ) -> SalesOrder:
     document_type = document_type.strip().upper()
     customer_id = _normalize_optional(customer_id)
-    _validate_order_customer(db, tenant_id=tenant_id, document_type=document_type, customer_id=customer_id)
+    if customer_id:
+        doc_type_from_crm, doc_num_from_crm, address_from_crm = _get_customer_document(
+            db, tenant_id=tenant_id, customer_id=customer_id
+        )
+        customer_document_type = customer_document_type or doc_type_from_crm
+        customer_document_number = customer_document_number or doc_num_from_crm
+        customer_address = customer_address or address_from_crm
+    if document_type == "FACTURA":
+        customer_document_type = customer_document_type or "RUC"
+
+    _validate_order_customer(
+        db,
+        tenant_id=tenant_id,
+        document_type=document_type,
+        customer_id=customer_id,
+        customer_name=customer_name,
+        customer_document_number=customer_document_number,
+    )
+
     order = SalesOrder(
         tenant_id=tenant_id,
         document_type=document_type,
@@ -189,6 +234,7 @@ def create_order(
         customer_name=_normalize_optional(customer_name),
         customer_document_type=_normalize_optional(customer_document_type),
         customer_document_number=_normalize_optional(customer_document_number),
+        customer_address=_normalize_optional(customer_address),
         status="DRAFT",
         order_date=date.today(),
         expected_date=expected_date,
@@ -200,8 +246,9 @@ def create_order(
 
     for item in items_payload:
         quantity = float(item["quantity"])
-        unit_price = _get_product_unit_price(db, tenant_id=tenant_id, product_id=item["product_id"])
-        line_total = round(quantity * unit_price, 2)
+        unit_price = float(item.get("unit_price") or _get_product_unit_price(db, tenant_id=tenant_id, product_id=item["product_id"]))
+        line_total = round(float(item.get("line_total") or quantity * unit_price), 2)
+        tax_rate = float(item.get("tax_rate", 18))
         db.add(
             SalesOrderItem(
                 order_id=order.id,
@@ -209,6 +256,7 @@ def create_order(
                 quantity=quantity,
                 unit_price=unit_price,
                 line_total=line_total,
+                tax_rate=tax_rate,
                 dispatched_qty=0,
             )
         )
@@ -231,7 +279,20 @@ def update_order(
         document_type = document_type.strip().upper()
     customer_id = payload.get("customer_id", order.customer_id)
     customer_id = _normalize_optional(customer_id)
-    _validate_order_customer(db, tenant_id=tenant_id, document_type=document_type, customer_id=customer_id)
+    customer_name = payload.get("customer_name", order.customer_name)
+    customer_document_number = payload.get("customer_document_number", order.customer_document_number)
+    if customer_id and not customer_document_number:
+        _doc_type_from_crm, customer_document_number, _address_from_crm = _get_customer_document(
+            db, tenant_id=tenant_id, customer_id=customer_id
+        )
+    _validate_order_customer(
+        db,
+        tenant_id=tenant_id,
+        document_type=document_type,
+        customer_id=customer_id,
+        customer_name=customer_name,
+        customer_document_number=customer_document_number,
+    )
 
     if "document_type" in payload:
         order.document_type = document_type
@@ -243,6 +304,8 @@ def update_order(
         order.customer_document_type = _normalize_optional(payload["customer_document_type"])
     if "customer_document_number" in payload:
         order.customer_document_number = _normalize_optional(payload["customer_document_number"])
+    if "customer_address" in payload:
+        order.customer_address = _normalize_optional(payload["customer_address"])
     for field in ("expected_date", "notes"):
         if field in payload:
             setattr(order, field, payload[field])
@@ -253,8 +316,9 @@ def update_order(
         db.flush()
         for item in payload["items"]:
             quantity = float(item["quantity"])
-            unit_price = _get_product_unit_price(db, tenant_id=tenant_id, product_id=item["product_id"])
-            line_total = round(quantity * unit_price, 2)
+            unit_price = float(item.get("unit_price") or _get_product_unit_price(db, tenant_id=tenant_id, product_id=item["product_id"]))
+            line_total = round(float(item.get("line_total") or quantity * unit_price), 2)
+            tax_rate = float(item.get("tax_rate", 18))
             db.add(
                 SalesOrderItem(
                     order_id=order.id,
@@ -262,6 +326,7 @@ def update_order(
                     quantity=quantity,
                     unit_price=unit_price,
                     line_total=line_total,
+                    tax_rate=tax_rate,
                     dispatched_qty=0,
                 )
             )

@@ -3,6 +3,7 @@ from __future__ import annotations
 from systutor.sdk import PluginContext
 
 from plugins.ventas.backend.router import router
+from plugins.ventas.facturacion.backend.routers.emissions import router as emissions_router
 
 VENTAS_PERMISSIONS = [
     "ventas.quote.read",
@@ -29,5 +30,6 @@ VENTAS_EVENTS = [
 
 def register(context: PluginContext) -> None:
     context.register_router(router)
+    context.register_router(emissions_router)
     context.register_permissions(VENTAS_PERMISSIONS)
     context.register_events(VENTAS_EVENTS)

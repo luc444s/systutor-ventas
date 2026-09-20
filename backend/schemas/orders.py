@@ -11,25 +11,28 @@ class SalesOrderItemCreateRequest(BaseModel):
     quantity: float = Field(gt=0)
     unit_price: float | None = Field(default=None, gt=0)
     line_total: float | None = Field(default=None, gt=0)
+    tax_rate: float = Field(default=18, ge=0)
 
 
 class SalesOrderCreateRequest(BaseModel):
-    document_type: Literal["FACTURA", "BOLETA"] = "FACTURA"
+    document_type: Literal["FACTURA", "BOLETA", "NOTA_VENTA"] = "FACTURA"
     customer_id: str | None = None
     customer_name: str | None = None
     customer_document_type: str | None = None
     customer_document_number: str | None = None
+    customer_address: str | None = None
     expected_date: date | None = None
     notes: str | None = None
     items: list[SalesOrderItemCreateRequest] = Field(min_length=1)
 
 
 class SalesOrderUpdateRequest(BaseModel):
-    document_type: Literal["FACTURA", "BOLETA"] | None = None
+    document_type: Literal["FACTURA", "BOLETA", "NOTA_VENTA"] | None = None
     customer_id: str | None = None
     customer_name: str | None = None
     customer_document_type: str | None = None
     customer_document_number: str | None = None
+    customer_address: str | None = None
     expected_date: date | None = None
     notes: str | None = None
     items: list[SalesOrderItemCreateRequest] | None = None
@@ -48,6 +51,7 @@ class SalesOrderItemRead(BaseModel):
     quantity: float
     unit_price: float
     line_total: float
+    tax_rate: float
     dispatched_qty: float
 
 
@@ -69,6 +73,7 @@ class SalesOrderRead(BaseModel):
     customer_name: str | None
     customer_document_type: str | None
     customer_document_number: str | None
+    customer_address: str | None
     status: str
     order_date: date
     expected_date: date | None

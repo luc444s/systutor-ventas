@@ -2,6 +2,7 @@ import type { PluginFrontendContext, PluginFrontendRegistration } from "@systuto
 
 import { SalesOrdersPage } from "./pages/SalesOrdersPage";
 import { CotizacionesPage } from "./pages/CotizacionesPage";
+import { EmisionesPage } from "../facturacion/frontend/pages/EmisionesPage";
 
 export function registerPlugin(ctx: PluginFrontendContext): PluginFrontendRegistration {
   return {
@@ -19,6 +20,12 @@ export function registerPlugin(ctx: PluginFrontendContext): PluginFrontendRegist
         component: CotizacionesPage,
         requiredPermissions: ["ventas.quote.read"],
       },
+      {
+        path: "ventas/emisiones",
+        title: "Emisiones SUNAT",
+        component: EmisionesPage,
+        requiredPermissions: ["ventas.order.read"],
+      },
     ],
     navigation: [
       {
@@ -31,6 +38,12 @@ export function registerPlugin(ctx: PluginFrontendContext): PluginFrontendRegist
         to: `${ctx.appBasePath}/ventas/cotizaciones`,
         label: "Cotizaciones",
         requiredPermissions: ["ventas.quote.read"],
+        group: "Ventas",
+      },
+      {
+        to: `${ctx.appBasePath}/ventas/emisiones`,
+        label: "Emisiones SUNAT",
+        requiredPermissions: ["ventas.order.read"],
         group: "Ventas",
       },
     ],

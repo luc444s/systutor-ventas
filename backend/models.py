@@ -47,6 +47,7 @@ class SalesOrder(Base):
     customer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     customer_document_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     customer_document_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    customer_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="DRAFT", index=True)
     order_date: Mapped[date] = mapped_column(Date, nullable=False, default=date.today, index=True)
     expected_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
@@ -98,6 +99,7 @@ class SalesOrderItem(Base):
     quantity: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
     unit_price: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
     line_total: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    tax_rate: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False, default=18)
     dispatched_qty: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False, default=0)
 
     order: Mapped[SalesOrder] = relationship(back_populates="items")

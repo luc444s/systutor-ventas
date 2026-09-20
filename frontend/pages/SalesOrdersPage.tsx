@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Button } from "@systutor/shell/ui/button";
 import { Dialog } from "@systutor/shell/ui/dialog";
 import { listAllProducts } from "../../../productos/frontend/api";
+import { listOrderEmissions } from "../../facturacion/frontend/api";
+import { EmitSunatButton } from "../../facturacion/frontend/components/EmitSunatButton";
 import { confirmOrder, cancelOrder, closeOrder, dispatchOrder } from "../api";
 import { OrdersPanel } from "./sales/OrdersPanel";
 import { SalesReportDialog } from "./sales/SalesReportDialog";
@@ -21,6 +23,13 @@ export function SalesOrdersPage() {
     queryFn: () => listAllProducts({ is_active: true }),
   });
   const products = productsQuery.data ?? [];
+
+  const emissionsQuery = useQuery({
+    queryKey: ["ventas", "emissions", launcherOrder?.id],
+    queryFn: () => listOrderEmissions(launcherOrder!.id, { limit: 1 }),
+    enabled: launcherOrder !== null,
+  });
+  const latestEmission = emissionsQuery.data?.items?.[0] ?? null;
 
   function openLauncher(order: SalesOrder) {
     setError(null);
@@ -143,6 +152,17 @@ export function SalesOrdersPage() {
               ) : null}
             </div>
           </div>
+
+          {launcherOrder && (launcherOrder.status === "CONFIRMED" || launcherOrder.status === "PARTIAL" || launcherOrder.status === "DISPATCHED") && (launcherOrder.document_type === "FACTURA" || launcherOrder.document_type === "BOLETA") ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Emisión SUNAT</p>
+              <EmitSunatButton
+                orderId={launcherOrder.id}
+                documentType={launcherOrder.document_type}
+                latestEmission={latestEmission}
+              />
+            </div>
+          ) : null}
         </div>
       </Dialog>
 

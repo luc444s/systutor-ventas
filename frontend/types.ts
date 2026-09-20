@@ -1,3 +1,5 @@
+export type SalesDocumentType = "FACTURA" | "BOLETA" | "NOTA_VENTA";
+
 export type SalesOrderCustomer = {
   id: string;
   name: string | null;
@@ -9,6 +11,7 @@ export type SalesOrderItem = {
   quantity: number;
   unit_price: number;
   line_total: number;
+  tax_rate: number;
   dispatched_qty: number;
 };
 
@@ -24,10 +27,11 @@ export type SalesOrderEvent = {
 export type SalesOrder = {
   id: string;
   customer: SalesOrderCustomer | null;
-  document_type: "FACTURA" | "BOLETA";
+  document_type: SalesDocumentType;
   customer_name: string | null;
   customer_document_type: string | null;
   customer_document_number: string | null;
+  customer_address: string | null;
   status: string;
   order_date: string;
   expected_date: string | null;
@@ -58,14 +62,16 @@ export type SalesOrderItemPayload = {
   quantity: number;
   unit_price: number;
   line_total?: number | null;
+  tax_rate?: number;
 };
 
 export type SalesOrderCreatePayload = {
-  document_type: "FACTURA" | "BOLETA";
+  document_type: SalesDocumentType;
   customer_id?: string | null;
   customer_name?: string | null;
   customer_document_type?: string | null;
   customer_document_number?: string | null;
+  customer_address?: string | null;
   expected_date?: string | null;
   notes?: string | null;
   items: SalesOrderItemPayload[];
