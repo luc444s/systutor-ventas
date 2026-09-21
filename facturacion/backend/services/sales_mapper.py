@@ -59,20 +59,47 @@ def _get_issuer_address_config() -> dict:
 
 
 def _get_product_name(db: Session, *, tenant_id: str, product_id: str) -> str:
+    return _get_product_details(db, tenant_id=tenant_id, product_id=product_id)["name"]
+
+
+def _get_product_details(db: Session, *, tenant_id: str, product_id: str) -> dict[str, str | None]:
     row = db.execute(
         text(
             """
-            SELECT name
-            FROM prod_products
-            WHERE id = :product_id AND tenant_id = :tenant_id
+            SELECT
+                p.name,
+                p.sku,
+                p.tax_product_code,
+                p.tax_product_scheme,
+                u.tax_unit_code,
+                u.tax_unit_scheme
+            FROM prod_products p
+            JOIN prod_units u ON u.id = p.unit_id
+            WHERE p.id = :product_id AND p.tenant_id = :tenant_id
             LIMIT 1
             """
         ),
         {"product_id": product_id, "tenant_id": tenant_id},
     ).first()
     if row is None:
-        return "Producto"
-    return row.name or "Producto"
+        return {
+            "name": "Producto",
+            "sku": None,
+            "product_code": None,
+            "product_scheme": None,
+            "unit_code": None,
+            "unit_scheme": None,
+        }
+    product_code = row.tax_product_code or None
+    unit_code = row.tax_unit_code or None
+    return {
+        "name": row.name or "Producto",
+        "sku": row.sku or None,
+        "product_code": product_code,
+        "product_scheme": row.tax_product_scheme or ("UNSPSC" if product_code else None),
+        "unit_code": unit_code,
+        "unit_scheme": row.tax_unit_scheme or ("SUNAT_03" if unit_code else None),
+    }
 
 
 def map_order_to_adapter_payload(db: Session, *, order: SalesOrder) -> dict:
@@ -102,16 +129,21 @@ def map_order_to_adapter_payload(db: Session, *, order: SalesOrder) -> dict:
         igv_line = round(float(item.line_total) - (unit_value * quantity), 2)
         total_line = round(unit_value * quantity + igv_line, 2)
 
-        product_name = _get_product_name(db, tenant_id=order.tenant_id, product_id=item.product_id)
+        product_details = _get_product_details(db, tenant_id=order.tenant_id, product_id=item.product_id)
 
-        items.append({
-            "description": product_name,
+        payload_item = {
+            "description": product_details["name"],
             "quantity": quantity,
             "unit_value": unit_value,
             "igv": igv_line,
             "tax_rate": tax_rate,
             "total": total_line,
-        })
+        }
+        for payload_key in ("sku", "product_code", "product_scheme", "unit_code", "unit_scheme"):
+            value = product_details.get(payload_key)
+            if value:
+                payload_item[payload_key] = value
+        items.append(payload_item)
         total_taxable += unit_value * quantity
         total_igv += igv_line
         total_total += total_line

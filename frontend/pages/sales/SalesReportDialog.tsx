@@ -38,10 +38,20 @@ function formatMoney(value: number) {
 export function SalesReportDialog({ open, onClose }: SalesReportDialogProps) {
   const [range, setRange] = useState(todayRange);
   const [report, setReport] = useState<SalesOrdersReport | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize] = useState(10);
 
   useEffect(() => {
     if (open) setRange(todayRange());
   }, [open]);
+
+  const orders = report?.orders ?? [];
+  const maxVisiblePages = 3;
+  const totalPages = Math.max(1, Math.ceil(orders.length / pageSize));
+  const effectiveTotalPages = Math.min(totalPages, maxVisiblePages);
+  const paginatedOrders = orders.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const handlePrevious = () => setCurrentPage((p) => Math.max(1, p - 1));
+  const handleNext = () => setCurrentPage((p) => Math.min(effectiveTotalPages, p + 1));
 
   const reportMut = useMutation({
     mutationFn: () => getSalesOrdersReport({ from: toApiDatetime(range.from), to: toApiDatetime(range.to) }),
@@ -98,10 +108,23 @@ export function SalesReportDialog({ open, onClose }: SalesReportDialogProps) {
                 { key: "amount", header: "Monto", render: (row) => formatMoney(row.amount) },
                 { key: "counts", header: "Contabiliza", render: (row) => row.counts_towards_total ? "Sí" : "No" },
               ]}
-              rows={report.orders}
+              rows={paginatedOrders}
               rowKey={(row) => row.order_id}
-              emptyMessage="Sin pedidos en el rango."
+              emptyMessage={`Sin pedidos en el rango. (Página ${currentPage} de ${totalPages})`}
             />
+            <div className="flex items-center justify-between border-t pt-4">
+              <div className="text-sm text-muted-foreground">
+                Mostrando {(currentPage - 1) * pageSize + 1}-{Math.min(currentPage * pageSize, orders.length)} de {orders.length} pedidos
+              </div>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" onClick={handlePrevious} disabled={currentPage === 1}>
+                  Anterior
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleNext} disabled={currentPage === effectiveTotalPages}>
+                  Siguiente
+                </Button>
+              </div>
+            </div>
           </div>
         ) : null}
       </form>

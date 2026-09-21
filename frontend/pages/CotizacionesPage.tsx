@@ -4,15 +4,14 @@ import { Button } from "@systutor/shell/ui/button";
 import { Alert } from "@systutor/shell/ui/alert";
 import { Badge } from "@systutor/shell/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@systutor/shell/ui/card";
-import { DataTable } from "@systutor/shell/ui/data-table";
+import { PaginatedDataTable } from "@systutor/shell/ui/paginated-data-table";
 import { Dialog } from "@systutor/shell/ui/dialog";
-import type { DataTableColumn } from "@systutor/shell/ui/data-table";
+import type { QuoteDraftPage } from "../../cotizacion/frontend/api";
 import {
   confirmCotizacion,
   convertCotizacion,
   createCotizacion,
   listCotizaciones,
-  type QuoteDraftListItem,
 } from "../../cotizacion/frontend/api";
 import { NuevaCotizacionDialog } from "../../cotizacion/frontend/NuevaCotizacionDialog";
 import { listCustomers } from "../../../crm/frontend/api";
@@ -32,9 +31,11 @@ export function CotizacionesPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
+  const [page, setPage] = useState(1);
+
   const quotesQuery = useQuery({
-    queryKey: ["ventas", "cotizaciones", { status: statusFilter }],
-    queryFn: () => listCotizaciones({ status: statusFilter || undefined }),
+    queryKey: ["ventas", "cotizaciones", { status: statusFilter, page, pageSize: 10 }],
+    queryFn: () => listCotizaciones({ status: statusFilter || undefined, limit: 10, offset: (page - 1) * 10 }),
   });
 
   const customersQuery = useQuery({
@@ -83,7 +84,7 @@ export function CotizacionesPage() {
     onError: (cause) => setError(cause instanceof Error ? cause.message : "No se pudo convertir"),
   });
 
-  const quotes = quotesQuery.data ?? [];
+  const quotes = quotesQuery.data?.items ?? [];
   const selectedQuote = useMemo(() => {
     if (!selectedId) return null;
     return quotes.find((quote) => quote.id === selectedId) ?? null;
@@ -94,7 +95,7 @@ export function CotizacionesPage() {
     label: customer.display_name ?? customer.legal_name ?? customer.name ?? "Sin nombre",
   }));
 
-  const columns: DataTableColumn<QuoteDraftListItem>[] = [
+  const columns = [
     {
       key: "id",
       header: "#",
@@ -170,11 +171,15 @@ export function CotizacionesPage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {error ? <Alert title="Error">{error}</Alert> : null}
-          <DataTable
+          <PaginatedDataTable
             columns={columns}
-            rows={quotes}
+            rows={quotes.data?.items ?? []}
             rowKey={(row) => row.id}
             emptyMessage="No hay cotizaciones."
+            pageSize={10}
+            totalCount={quotes.data?.total ?? 0}
+            onNext={() => setPage((p) => p + 1)}
+            onPrevious={() => setPage((p) => Math.max(1, p - 1))}
           />
         </CardContent>
       </Card>

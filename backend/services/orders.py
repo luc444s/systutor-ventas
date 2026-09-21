@@ -181,7 +181,7 @@ def list_orders(
         count_stmt = count_stmt.where(SalesOrder.customer_id == customer_id)
     total = db.scalar(count_stmt) or 0
 
-    stmt = stmt.order_by(SalesOrder.order_date.desc()).limit(limit).offset(offset)
+    stmt = stmt.order_by(SalesOrder.created_at.desc()).limit(limit).offset(offset)
     return list(db.scalars(stmt).all()), total
 
 

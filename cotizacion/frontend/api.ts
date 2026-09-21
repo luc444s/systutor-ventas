@@ -10,12 +10,12 @@ function buildQuery(params: Record<string, unknown>) {
   return qs ? `?${qs}` : "";
 }
 
-import type { QuoteDraftDTO, QuoteDraftListItem, QuoteItemPayload, QuoteCreatePayload } from "./types";
+import type { QuoteDraftPage, QuoteDraftListItem, QuoteItemPayload, QuoteCreatePayload } from "./types";
 
 const BASE = "/api/v1/plugins/ventas";
 
 export function listCotizaciones(params: Record<string, unknown> = {}) {
-  return apiRequest<QuoteDraftListItem[]>(`${BASE}/cotizaciones${buildQuery(params)}`);
+  return apiRequest<QuoteDraftPage>(`${BASE}/cotizaciones${buildQuery(params)}`);
 }
 
 export function getCotizacion(id: string) {

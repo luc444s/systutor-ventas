@@ -122,15 +122,24 @@ def list_quotes(
     status: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-) -> list[dict]:
-    quotes = list_cotizaciones(
+    limit: int = 10,
+    offset: int = 0,
+) -> dict:
+    items, total = list_cotizaciones(
         db,
         tenant_id=tenant_context.current_tenant_id,
         status=status,
         date_from=date_from,
         date_to=date_to,
+        limit=limit,
+        offset=offset,
     )
-    return [_serialize_quote_list_item(quote) for quote in quotes]
+    return {
+        "items": [_serialize_quote_list_item(quote) for quote in items],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @router.get("/{quote_id}", dependencies=[REQUIRE_QUOTE_READ])

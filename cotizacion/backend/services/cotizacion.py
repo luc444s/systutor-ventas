@@ -3,9 +3,7 @@ from __future__ import annotations
 import shlex
 import uuid as U
 from datetime import UTC, date, datetime, timedelta
-
-from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from systutor.kernel.tenants.context import TenantContext
 
@@ -103,13 +101,22 @@ def list_cotizaciones(
     status: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-) -> list[QuoteDraft]:
+    limit: int = 10,
+    offset: int = 0,
+) -> tuple[list[QuoteDraft], int]:
     stmt = _base_query(tenant_id, status)
     if date_from is not None:
         stmt = stmt.where(QuoteDraft.delivery_date >= date_from)
     if date_to is not None:
         stmt = stmt.where(QuoteDraft.delivery_date <= date_to)
-    return list(db.scalars(stmt).all())
+
+    count_stmt = select(func.count()).select_from(QuoteDraft).where(QuoteDraft.tenant_id == tenant_id)
+    if status:
+        count_stmt = count_stmt.where(QuoteDraft.status == status)
+    total = db.scalar(count_stmt) or 0
+
+    stmt = stmt.order_by(QuoteDraft.delivery_date.desc(), QuoteDraft.created_at.desc()).limit(limit).offset(offset)
+    return list(db.scalars(stmt).all()), total
 
 
 def get_cotizacion(db: Session, *, tenant_id: str, quote_id: str) -> QuoteDraft | None:

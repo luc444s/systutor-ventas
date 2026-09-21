@@ -2,7 +2,7 @@ import { useQuery } from "../../../../../apps/web/src/lib/react-query";
 import { useState } from "react";
 import { Badge } from "@systutor/shell/ui/badge";
 import { Button } from "@systutor/shell/ui/button";
-import { DataTable } from "@systutor/shell/ui/data-table";
+import { PaginatedDataTable } from "@systutor/shell/ui/paginated-data-table";
 import { Dialog } from "@systutor/shell/ui/dialog";
 import { CommerceSection } from "../../../../commerce/frontend/components";
 import { listEmissions, getEmission } from "../api";
@@ -28,23 +28,20 @@ const DOC_TYPE_OPTIONS: { value: string; label: string }[] = [
 export function EmisionesPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [docTypeFilter, setDocTypeFilter] = useState("");
-  const [page, setPage] = useState(1);
   const [selectedEmission, setSelectedEmission] = useState<FiscalEmission | null>(null);
 
   const emissionsQuery = useQuery({
-    queryKey: ["ventas", "emissions", "list", { status: statusFilter, docType: docTypeFilter, page }],
+    queryKey: ["ventas", "emissions", "list", { status: statusFilter, docType: docTypeFilter }],
     queryFn: () =>
       listEmissions({
         emit_status: statusFilter || undefined,
         document_type: docTypeFilter || undefined,
-        limit: 20,
-        offset: (page - 1) * 20,
+        limit: 10,
+        offset: 0,
       }),
   });
 
   const emissions = emissionsQuery.data?.items ?? [];
-  const total = emissionsQuery.data?.total ?? 0;
-  const totalPages = Math.ceil(total / 20);
 
   return (
     <>
@@ -55,7 +52,7 @@ export function EmisionesPage() {
         <div className="flex gap-2">
           <select
             value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+            onChange={(e) => { setStatusFilter(e.target.value); }}
             className="h-9 rounded-md border border-input bg-background px-3 text-sm"
           >
             {STATUS_OPTIONS.map((opt) => (
@@ -64,7 +61,7 @@ export function EmisionesPage() {
           </select>
           <select
             value={docTypeFilter}
-            onChange={(e) => { setDocTypeFilter(e.target.value); setPage(1); }}
+            onChange={(e) => { setDocTypeFilter(e.target.value); }}
             className="h-9 rounded-md border border-input bg-background px-3 text-sm"
           >
             {DOC_TYPE_OPTIONS.map((opt) => (
@@ -73,7 +70,7 @@ export function EmisionesPage() {
           </select>
         </div>
 
-        <DataTable
+        <PaginatedDataTable
           onRowClick={(row) => setSelectedEmission(row)}
           columns={[
             {
@@ -96,19 +93,8 @@ export function EmisionesPage() {
           rows={emissions}
           rowKey={(row) => row.id}
           emptyMessage="No hay emisiones registradas."
+          pageSize={10}
         />
-
-        {totalPages > 1 ? (
-          <div className="flex justify-center gap-2">
-            <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-              Anterior
-            </Button>
-            <span className="px-3 py-2 text-sm">{page} / {totalPages}</span>
-            <Button variant="secondary" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
-              Siguiente
-            </Button>
-          </div>
-        ) : null}
       </CommerceSection>
 
       <Dialog

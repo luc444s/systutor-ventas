@@ -34,6 +34,13 @@ export type QuoteCreatePayload = {
   notes?: string | null;
 };
 
+export type QuoteDraftPage = {
+  items: QuoteDraftListItem[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type QuoteDraftDTO = {
   id: string;
   customer: { id: string; name: string | null };

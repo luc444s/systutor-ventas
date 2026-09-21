@@ -5,9 +5,10 @@ import { Alert } from "@systutor/shell/ui/alert";
 import { Badge } from "@systutor/shell/ui/badge";
 import { Button } from "@systutor/shell/ui/button";
 import { Combobox } from "@systutor/shell/ui/combobox";
-import { DataTable } from "@systutor/shell/ui/data-table";
 import { Dialog } from "@systutor/shell/ui/dialog";
 import { Input } from "@systutor/shell/ui/input";
+import { PaginatedDataTable } from "@systutor/shell/ui/paginated-data-table";
+import { DataTable } from "@systutor/shell/ui/data-table";
 import { CommerceSection } from "../../../../commerce/frontend/components";
 import { listCustomers } from "../../../../crm/frontend/api";
 import { listAllProducts, listProductPrices } from "../../../../productos/frontend/api";
@@ -44,7 +45,6 @@ type OrdersPanelProps = {
 export function OrdersPanel({ error, setError, products, onOrderClick, onOpenReport }: OrdersPanelProps) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("");
-  const [page, setPage] = useState(1);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null);
@@ -78,8 +78,8 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
   });
 
   const ordersQuery = useQuery({
-    queryKey: ["ventas", "orders", { status: statusFilter, page }],
-    queryFn: () => listOrders({ status: statusFilter || undefined, limit: 20, offset: (page - 1) * 20 }),
+    queryKey: ["ventas", "orders", { status: statusFilter }],
+    queryFn: () => listOrders({ status: statusFilter || undefined, limit: 20, offset: 0 }),
   });
   const customersQuery = useQuery({
     queryKey: ["crm", "customers", "ventas-orders-picker"],
@@ -150,8 +150,6 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
     return Number((quantity * unitPrice).toFixed(2));
   })();
   const orders = ordersQuery.data?.items ?? [];
-  const total = ordersQuery.data?.total ?? 0;
-  const totalPages = Math.ceil(total / 20);
 
   useEffect(() => {
     if (!isItemDialogOpen || batchTotalTouched) return;
@@ -274,7 +272,6 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
-                setPage(1);
               }}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm"
             >
@@ -289,7 +286,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
           </div>
         </div>
 
-        <DataTable
+        <PaginatedDataTable
           onRowClick={onOrderClick}
           columns={[
             { key: "doc", header: "Documento", render: (row) => row.document_full_number ?? "-" },
@@ -304,21 +301,8 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
           rows={orders}
           rowKey={(row) => row.id}
           emptyMessage="No hay órdenes de venta."
+          pageSize={10}
         />
-
-        {totalPages > 1 ? (
-          <div className="flex justify-center gap-2">
-            <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-              Anterior
-            </Button>
-            <span className="px-3 py-2 text-sm">
-              {page} / {totalPages}
-            </span>
-            <Button variant="secondary" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
-              Siguiente
-            </Button>
-          </div>
-        ) : null}
 
         <Dialog
           open={isCreateOpen}

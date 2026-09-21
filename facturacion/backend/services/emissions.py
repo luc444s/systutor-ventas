@@ -256,7 +256,7 @@ def get_emission(db: Session, *, tenant_id: str, emission_id: str) -> FiscalEmis
 
 
 def list_emissions_for_order(
-    db: Session, *, tenant_id: str, order_id: str, limit: int = 20, offset: int = 0
+    db: Session, *, tenant_id: str, order_id: str, limit: int = 10, offset: int = 0
 ) -> tuple[list[FiscalEmission], int]:
     from sqlalchemy import func
 
@@ -276,7 +276,7 @@ def list_emissions_for_order(
 
 def list_emissions(
     db: Session, *, tenant_id: str, status: str | None = None, document_type: str | None = None,
-    limit: int = 20, offset: int = 0,
+    limit: int = 10, offset: int = 0,
 ) -> tuple[list[FiscalEmission], int]:
     from sqlalchemy import func
 
