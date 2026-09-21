@@ -393,7 +393,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                   <Input value={createForm.customer_address} onChange={(e) => setCreateForm((current) => ({ ...current, customer_address: e.target.value }))} placeholder="Dirección fiscal del cliente" />
                 </label>
               </div>
-            ) : (
+            ) : createForm.document_type === "BOLETA" ? (
               <div className="space-y-4">
                 <label className="block space-y-2 text-sm text-foreground">
                   <span>Cliente registrado opcional</span>
@@ -422,11 +422,11 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                   </label>
                   <label className="block space-y-2 text-sm text-foreground">
                     <span>Tipo doc.</span>
-                    <Input value={createForm.document_type === "BOLETA" ? "DNI" : createForm.customer_document_type} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_type: e.target.value }))} placeholder="DNI" disabled={createForm.document_type === "BOLETA"} />
+                    <Input value="DNI" disabled />
                   </label>
                   <label className="block space-y-2 text-sm text-foreground">
                     <span>Número doc.</span>
-                    <Input value={createForm.customer_document_number} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_number: e.target.value }))} placeholder={createForm.document_type === "BOLETA" ? "8 dígitos (DNI)" : ""} />
+                    <Input value={createForm.customer_document_number} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_number: e.target.value }))} placeholder="8 dígitos (DNI)" />
                   </label>
                   <label className="block space-y-2 text-sm text-foreground md:col-span-3">
                     <span>Dirección</span>
@@ -434,7 +434,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                   </label>
                 </div>
               </div>
-            )}
+            ) : null}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm text-foreground">Productos</span>
@@ -478,20 +478,22 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                 emptyMessage="Todavía no agregaste productos."
               />
             </div>
-            <div className="grid gap-3 rounded-lg border border-border bg-muted/20 p-4 text-sm md:grid-cols-3">
-              <div>
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Op. gravada</p>
-                <p className="font-semibold">S/ {fiscalTotals.taxable.toFixed(2)}</p>
+            {createForm.document_type !== "NOTA_VENTA" && (
+              <div className="grid gap-3 rounded-lg border border-border bg-muted/20 p-4 text-sm md:grid-cols-3">
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Op. gravada</p>
+                  <p className="font-semibold">S/ {fiscalTotals.taxable.toFixed(2)}</p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">IGV</p>
+                  <p className="font-semibold">S/ {fiscalTotals.igv.toFixed(2)}</p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Total</p>
+                  <p className="font-semibold">S/ {fiscalTotals.total.toFixed(2)}</p>
+                </div>
               </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">IGV</p>
-                <p className="font-semibold">S/ {fiscalTotals.igv.toFixed(2)}</p>
-              </div>
-              <div>
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Total</p>
-                <p className="font-semibold">S/ {fiscalTotals.total.toFixed(2)}</p>
-              </div>
-            </div>
+            )}
             <label className="block space-y-2 text-sm text-foreground">
               <span>Notas</span>
               <Input value={createForm.notes} onChange={(e) => setCreateForm((current) => ({ ...current, notes: e.target.value }))} />
