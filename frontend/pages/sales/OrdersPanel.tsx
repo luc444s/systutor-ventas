@@ -344,7 +344,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                     document_type: documentType,
                     customer_id: "",
                     customer_name: "",
-                    customer_document_type: "",
+                    customer_document_type: documentType === "BOLETA" ? "1" : "",
                     customer_document_number: "",
                     customer_address: "",
                   }));
@@ -422,11 +422,11 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                   </label>
                   <label className="block space-y-2 text-sm text-foreground">
                     <span>Tipo doc.</span>
-                    <Input value={createForm.customer_document_type} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_type: e.target.value }))} placeholder="DNI" />
+                    <Input value={createForm.document_type === "BOLETA" ? "DNI" : createForm.customer_document_type} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_type: e.target.value }))} placeholder="DNI" disabled={createForm.document_type === "BOLETA"} />
                   </label>
                   <label className="block space-y-2 text-sm text-foreground">
                     <span>Número doc.</span>
-                    <Input value={createForm.customer_document_number} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_number: e.target.value }))} />
+                    <Input value={createForm.customer_document_number} onChange={(e) => setCreateForm((current) => ({ ...current, customer_document_number: e.target.value }))} placeholder={createForm.document_type === "BOLETA" ? "8 dígitos (DNI)" : ""} />
                   </label>
                   <label className="block space-y-2 text-sm text-foreground md:col-span-3">
                     <span>Dirección</span>
@@ -500,7 +500,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
               <Button type="button" variant="secondary" onClick={() => setIsCreateOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={createMut.isPending || (createForm.document_type === "FACTURA" && (!createForm.customer_document_number || !createForm.customer_name))}>
+              <Button type="submit" disabled={createMut.isPending || (createForm.document_type === "FACTURA" && (!createForm.customer_document_number || !createForm.customer_name)) || (createForm.document_type === "BOLETA" && (!/^\d{8}$/.test(createForm.customer_document_number) || !createForm.customer_name))}>
                 {createMut.isPending ? "Creando..." : "Crear pedido"}
               </Button>
             </div>
