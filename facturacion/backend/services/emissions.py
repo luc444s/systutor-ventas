@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import base64
 import hashlib
 import re
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from plugins.ventas.backend.models import SalesOrder
 from plugins.ventas.facturacion.backend.models import FiscalEmission
-from plugins.ventas.facturacion.backend.services import adapter_client, sales_mapper
+from plugins.ventas.facturacion.backend.services import adapter_client, emission_items, sales_mapper
 
 
 EMITABLE_STATUSES = ("CONFIRMED", "PARTIAL", "DISPATCHED")
@@ -177,12 +178,16 @@ def emit_order(db: Session, *, tenant_id: str, order_id: str) -> FiscalEmission:
         document_series=order.document_series or "",
         document_number=order.document_number or 0,
         status="SENDING",
+        environment=os.getenv("LIBREFACT_SUNAT_ENV", "PRODUCTION").upper(),
         attempt_count=1,
         last_attempt_at=datetime.now(UTC),
         request_payload=json.dumps(payload),
     )
     db.add(emission)
     db.flush()
+
+    # The local immutable representation must exist before any external send.
+    emission_items.materialize(db, emission=emission)
 
     try:
         result = adapter_client.emit_document(payload)

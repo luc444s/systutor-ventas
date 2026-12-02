@@ -4,6 +4,8 @@ from systutor.sdk import PluginContext
 
 from plugins.ventas.backend.router import router
 from plugins.ventas.facturacion.backend.routers.emissions import router as emissions_router
+from plugins.ventas.facturacion.backend.credit_notes import router as credit_notes_router
+from plugins.ventas.facturacion.backend.debit_notes import router as debit_notes_router
 
 VENTAS_PERMISSIONS = [
     "ventas.customer.read",
@@ -25,5 +27,7 @@ VENTAS_EVENTS = [
 def register(context: PluginContext) -> None:
     context.register_router(router)
     context.register_router(emissions_router)
+    context.register_router(credit_notes_router)
+    context.register_router(debit_notes_router)
     context.register_permissions(VENTAS_PERMISSIONS)
     context.register_events(VENTAS_EVENTS)

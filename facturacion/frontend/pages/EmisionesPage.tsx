@@ -6,6 +6,8 @@ import { PaginatedDataTable } from "@systutor/shell/ui/paginated-data-table";
 import { Dialog } from "@systutor/shell/ui/dialog";
 import { CommerceSection } from "../../../../commerce/frontend/components";
 import { downloadEmissionZip, listEmissions } from "../api";
+import { CreditNoteSection } from "../components/CreditNoteSection";
+import { DebitNoteSection } from "../components/DebitNoteSection";
 import { FiscalStatusBadge } from "../components/FiscalStatusBadge";
 import type { FiscalEmission, FiscalEmissionStatus } from "../api";
 
@@ -30,6 +32,8 @@ export function EmisionesPage() {
   const [docTypeFilter, setDocTypeFilter] = useState("");
   const [selectedEmission, setSelectedEmission] = useState<FiscalEmission | null>(null);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [isCreditNoteOpen, setIsCreditNoteOpen] = useState(false);
+  const [isDebitNoteOpen, setIsDebitNoteOpen] = useState(false);
 
   const handleDownloadZip = async () => {
     if (!selectedEmission) return;
@@ -119,14 +123,26 @@ export function EmisionesPage() {
         open={selectedEmission !== null}
         title="Detalle de emisión"
         description={selectedEmission ? `${selectedEmission.document_type} ${selectedEmission.document_series}-${selectedEmission.document_number}` : undefined}
-        onClose={() => setSelectedEmission(null)}
-        widthClassName="w-[400px]"
-        maxWidthClassName="max-w-[400px]"
-        actions={selectedEmission?.cdr_zip_path ? (
-          <div className="flex justify-end">
-            <Button type="button" disabled={downloadingZip} onClick={() => { void handleDownloadZip(); }}>
-              {downloadingZip ? "Descargando…" : "Descargar ZIP"}
-            </Button>
+        onClose={() => {
+          setSelectedEmission(null);
+          setIsCreditNoteOpen(false);
+        }}
+        widthClassName="fiscal-dialog-400"
+        maxWidthClassName="fiscal-dialog-400"
+        actions={selectedEmission ? (
+          <div className="flex flex-wrap justify-end gap-2">
+            {selectedEmission.document_type === "FACTURA" &&
+            (selectedEmission.status === "ACCEPTED" || selectedEmission.status === "ACCEPTED_WITH_OBSERVATIONS") ? (
+              <Button type="button" variant="secondary" onClick={() => setIsCreditNoteOpen(true)}>
+                Nota de crédito
+              </Button>
+            ) : null}
+            {selectedEmission.document_type === "FACTURA" && (selectedEmission.status === "ACCEPTED" || selectedEmission.status === "ACCEPTED_WITH_OBSERVATIONS") ? <Button type="button" variant="secondary" onClick={() => setIsDebitNoteOpen(true)}>Nota de débito</Button> : null}
+            {selectedEmission.cdr_zip_path ? (
+              <Button type="button" disabled={downloadingZip} onClick={() => { void handleDownloadZip(); }}>
+                {downloadingZip ? "Descargando…" : "Descargar ZIP"}
+              </Button>
+            ) : null}
           </div>
         ) : undefined}
       >
@@ -161,6 +177,24 @@ export function EmisionesPage() {
             <div><span className="font-medium">Creado:</span> {new Date(selectedEmission.created_at).toLocaleString()}</div>
           </div>
         )}
+      </Dialog>
+      <Dialog open={isDebitNoteOpen && selectedEmission !== null} title="Nota de débito" description="Incremento fiscal SUNAT tipo 08" onClose={() => setIsDebitNoteOpen(false)} maxWidthClassName="max-w-2xl" zIndexClassName="fiscal-dialog-overlay">
+        {selectedEmission ? <DebitNoteSection emission={selectedEmission} /> : null}
+      </Dialog>
+
+      <Dialog
+        open={isCreditNoteOpen && selectedEmission !== null}
+        title="Nota de crédito"
+        description={
+          selectedEmission
+            ? `${selectedEmission.document_type} ${selectedEmission.document_series}-${selectedEmission.document_number}`
+            : undefined
+        }
+        onClose={() => setIsCreditNoteOpen(false)}
+        maxWidthClassName="max-w-xl"
+        zIndexClassName="fiscal-dialog-overlay"
+      >
+        {selectedEmission ? <CreditNoteSection emission={selectedEmission} /> : null}
       </Dialog>
     </>
   );
