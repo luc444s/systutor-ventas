@@ -2,7 +2,7 @@
 
 Plugin de ventas v1.
 
-Incluye ordenes de venta y cotizaciones con integracion a clientes y productos.
+Incluye órdenes de venta y facturación electrónica con integración a clientes y productos.
 
 Dependencias:
 

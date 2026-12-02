@@ -5,8 +5,6 @@ from datetime import date
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from plugins.stock.backend.common import StockActionContext
-from plugins.stock.backend.services.movements import sale_out_stock
 from plugins.ventas.backend.models import SalesOrder, SalesOrderEvent, SalesOrderItem
 
 VALID_STATUSES = ("DRAFT", "CONFIRMED", "PARTIAL", "DISPATCHED", "CLOSED", "CANCELLED")
@@ -79,6 +77,41 @@ def _normalize_optional(value: str | None) -> str | None:
     return value or None
 
 
+def _snapshot_item(item: dict) -> dict:
+    description = item["description"].strip()
+    if not description:
+        raise ValueError("La descripción del ítem es obligatoria")
+    quantity = float(item["quantity"])
+    unit_price = float(item["unit_price"])
+    tax_rate = float(item.get("tax_rate", 18))
+    discount_amount = float(item.get("discount_amount", 0))
+    tax_factor = 1 + tax_rate / 100
+    unit_value = round(float(item.get("unit_value") if item.get("unit_value") is not None else unit_price / tax_factor), 4)
+    subtotal = round(float(item.get("subtotal") if item.get("subtotal") is not None else unit_value * quantity - discount_amount), 2)
+    tax_amount = round(float(item.get("tax_amount") if item.get("tax_amount") is not None else subtotal * tax_rate / 100), 2)
+    line_total = round(float(item.get("line_total") if item.get("line_total") is not None else subtotal + tax_amount), 2)
+    if abs(line_total - (subtotal + tax_amount)) > 0.02:
+        raise ValueError("El total del ítem debe ser igual al subtotal más impuestos")
+    return {
+        "product_id": _normalize_optional(item.get("product_id")),
+        "product_code": _normalize_optional(item.get("product_code")),
+        "sunat_product_code": _normalize_optional(item.get("sunat_product_code")),
+        "sunat_product_scheme": _normalize_optional(item.get("sunat_product_scheme")),
+        "description": description,
+        "unit_code": (item.get("unit_code") or "NIU").strip(),
+        "unit_scheme": _normalize_optional(item.get("unit_scheme")),
+        "quantity": quantity,
+        "unit_value": unit_value,
+        "unit_price": unit_price,
+        "discount_amount": discount_amount,
+        "tax_affectation_code": (item.get("tax_affectation_code") or "10").strip(),
+        "subtotal": subtotal,
+        "tax_amount": tax_amount,
+        "line_total": line_total,
+        "tax_rate": tax_rate,
+    }
+
+
 def _get_customer_document(db: Session, *, tenant_id: str, customer_id: str) -> tuple[str | None, str | None, str | None]:
     row = db.execute(
         text(
@@ -115,28 +148,6 @@ def _get_customer_document(db: Session, *, tenant_id: str, customer_id: str) -> 
     if row is None:
         raise ValueError("Cliente no encontrado")
     return row.document_type_code, row.document_number, row.fiscal_address
-
-
-def _get_product_unit_price(db: Session, *, tenant_id: str, product_id: str) -> float:
-    row = db.execute(
-        text(
-            """
-            SELECT amount
-            FROM prod_prices
-            WHERE tenant_id = :tenant_id
-              AND product_id = :product_id
-              AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
-            ORDER BY CASE WHEN price_list = 'UNITARIO' THEN 0 ELSE 1 END,
-                     valid_from DESC,
-                     created_at DESC
-            LIMIT 1
-            """
-        ),
-        {"tenant_id": tenant_id, "product_id": product_id},
-    ).first()
-    if row is None:
-        raise ValueError("El producto no tiene precio vigente")
-    return float(row.amount)
 
 
 def _validate_order_customer(
@@ -227,6 +238,8 @@ def create_order(
         customer_document_number=customer_document_number,
     )
 
+    item_snapshots = [_snapshot_item(item) for item in items_payload]
+
     order = SalesOrder(
         tenant_id=tenant_id,
         document_type=document_type,
@@ -235,7 +248,7 @@ def create_order(
         customer_document_type=_normalize_optional(customer_document_type),
         customer_document_number=_normalize_optional(customer_document_number),
         customer_address=_normalize_optional(customer_address),
-        status="DRAFT",
+        status="DISPATCHED",
         order_date=date.today(),
         expected_date=expected_date,
         notes=notes,
@@ -244,22 +257,24 @@ def create_order(
     db.add(order)
     db.flush()
 
-    for item in items_payload:
-        quantity = float(item["quantity"])
-        unit_price = float(item.get("unit_price") or _get_product_unit_price(db, tenant_id=tenant_id, product_id=item["product_id"]))
-        line_total = round(float(item.get("line_total") or quantity * unit_price), 2)
-        tax_rate = float(item.get("tax_rate", 18))
+    _assign_document_series(db, order=order)
+
+    for snapshot in item_snapshots:
         db.add(
             SalesOrderItem(
                 order_id=order.id,
-                product_id=item["product_id"],
-                quantity=quantity,
-                unit_price=unit_price,
-                line_total=line_total,
-                tax_rate=tax_rate,
-                dispatched_qty=0,
+                **snapshot,
+                dispatched_qty=snapshot["quantity"],
             )
         )
+    db.add(
+        SalesOrderEvent(
+            order_id=order.id,
+            from_status=None,
+            to_status="DISPATCHED",
+            user_id=created_by,
+        )
+    )
     db.flush()
     return order
 
@@ -315,18 +330,11 @@ def update_order(
             db.delete(item)
         db.flush()
         for item in payload["items"]:
-            quantity = float(item["quantity"])
-            unit_price = float(item.get("unit_price") or _get_product_unit_price(db, tenant_id=tenant_id, product_id=item["product_id"]))
-            line_total = round(float(item.get("line_total") or quantity * unit_price), 2)
-            tax_rate = float(item.get("tax_rate", 18))
+            snapshot = _snapshot_item(item)
             db.add(
                 SalesOrderItem(
                     order_id=order.id,
-                    product_id=item["product_id"],
-                    quantity=quantity,
-                    unit_price=unit_price,
-                    line_total=line_total,
-                    tax_rate=tax_rate,
+                    **snapshot,
                     dispatched_qty=0,
                 )
             )
@@ -384,32 +392,14 @@ def dispatch_order(
     db: Session,
     *,
     order: SalesOrder,
-    warehouse_id: str | None = None,
-    action_context: StockActionContext | None = None,
     user_id: str | None = None,
     reason: str | None = None,
 ) -> SalesOrder:
-    if warehouse_id is None or action_context is None:
-        raise ValueError("No hay almacén/sucursal para despachar")
-
     for item in order.items:
         remaining = float(item.quantity) - float(item.dispatched_qty)
         if remaining <= 0:
             continue
-        sale_out_stock(
-            db,
-            tenant_id=order.tenant_id,
-            product_id=item.product_id,
-            warehouse_id=warehouse_id,
-            quantity=remaining,
-            source="direct",
-            allocation_id=None,
-            reference_type="ventas_order_item",
-            reference_id=item.id,
-            idempotency_key=f"ventas-order-item:{item.id}:dispatch",
-            action_context=action_context,
-        )
-        item.dispatched_qty = float(item.dispatched_qty) + remaining
+        item.dispatched_qty = float(item.quantity)
         db.add(item)
 
     return transition(db, order=order, target="DISPATCHED", user_id=user_id, reason=reason)

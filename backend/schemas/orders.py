@@ -7,9 +7,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class SalesOrderItemCreateRequest(BaseModel):
-    product_id: str
+    product_id: str | None = None
+    product_code: str | None = Field(default=None, max_length=50)
+    sunat_product_code: str | None = Field(default=None, max_length=20)
+    sunat_product_scheme: str | None = Field(default=None, max_length=20)
+    description: str = Field(min_length=1, max_length=255)
+    unit_code: str = Field(default="NIU", min_length=1, max_length=10)
+    unit_scheme: str | None = Field(default=None, max_length=20)
     quantity: float = Field(gt=0)
-    unit_price: float | None = Field(default=None, gt=0)
+    unit_value: float | None = Field(default=None, ge=0)
+    unit_price: float = Field(ge=0)
+    discount_amount: float = Field(default=0, ge=0)
+    tax_affectation_code: str = Field(default="10", min_length=1, max_length=4)
+    subtotal: float | None = Field(default=None, ge=0)
+    tax_amount: float | None = Field(default=None, ge=0)
     line_total: float | None = Field(default=None, gt=0)
     tax_rate: float = Field(default=18, ge=0)
 
@@ -47,9 +58,20 @@ class SalesOrderItemRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    product_id: str
+    product_id: str | None
+    product_code: str | None
+    sunat_product_code: str | None
+    sunat_product_scheme: str | None
+    description: str
+    unit_code: str
+    unit_scheme: str | None
     quantity: float
+    unit_value: float
     unit_price: float
+    discount_amount: float
+    tax_affectation_code: str
+    subtotal: float
+    tax_amount: float
     line_total: float
     tax_rate: float
     dispatched_qty: float

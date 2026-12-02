@@ -2,27 +2,18 @@ import { useMutation, useQuery, useQueryClient } from "../../../../apps/web/src/
 import { useState } from "react";
 import { Button } from "@systutor/shell/ui/button";
 import { Dialog } from "@systutor/shell/ui/dialog";
-import { listAllProducts } from "../../../productos/frontend/api";
 import { listOrderEmissions } from "../../facturacion/frontend/api";
 import { EmitSunatButton } from "../../facturacion/frontend/components/EmitSunatButton";
-import { confirmOrder, cancelOrder, closeOrder, dispatchOrder } from "../api";
+import { cancelOrder, closeOrder } from "../api";
 import { OrdersPanel } from "./sales/OrdersPanel";
-import { SalesReportDialog } from "./sales/SalesReportDialog";
 import type { SalesOrder } from "../types";
 
 export function SalesOrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [launcherOrder, setLauncherOrder] = useState<SalesOrder | null>(null);
   const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
-  const [isReportOpen, setIsReportOpen] = useState(false);
   const [closeReason, setCloseReason] = useState("");
   const queryClient = useQueryClient();
-
-  const productsQuery = useQuery({
-    queryKey: ["productos", "all-active"],
-    queryFn: () => listAllProducts({ is_active: true }),
-  });
-  const products = productsQuery.data ?? [];
 
   const emissionsQuery = useQuery({
     queryKey: ["ventas", "emissions", launcherOrder?.id],
@@ -43,26 +34,6 @@ export function SalesOrdersPage() {
     setIsCloseDialogOpen(false);
     setCloseReason("");
   }
-
-  const confirmMut = useMutation({
-    mutationFn: (orderId: string) => confirmOrder(orderId),
-    onSuccess: (updatedOrder) => {
-      setLauncherOrder(updatedOrder);
-      setError(null);
-      queryClient.invalidateQueries({ queryKey: ["ventas", "orders"] });
-    },
-    onError: (err) => setError(err instanceof Error ? err.message : "Error al confirmar"),
-  });
-
-  const dispatchMut = useMutation({
-    mutationFn: (orderId: string) => dispatchOrder(orderId),
-    onSuccess: (updatedOrder) => {
-      setLauncherOrder(updatedOrder);
-      setError(null);
-      queryClient.invalidateQueries({ queryKey: ["ventas", "orders"] });
-    },
-    onError: (err) => setError(err instanceof Error ? err.message : "Error al despachar"),
-  });
 
   const cancelMut = useMutation({
     mutationFn: (orderId: string) => cancelOrder(orderId),
@@ -88,9 +59,7 @@ export function SalesOrdersPage() {
 
   return (
     <>
-      <OrdersPanel error={error} setError={setError} products={products} onOrderClick={openLauncher} onOpenReport={() => setIsReportOpen(true)} />
-
-      <SalesReportDialog open={isReportOpen} onClose={() => setIsReportOpen(false)} />
+      <OrdersPanel error={error} setError={setError} onOrderClick={openLauncher} />
 
       <Dialog
         open={launcherOrder !== null}
@@ -112,28 +81,6 @@ export function SalesOrdersPage() {
           <div className="space-y-2">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Acciones del pedido</p>
             <div className="grid gap-3">
-              {launcherOrder?.status === "DRAFT" ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  onClick={() => confirmMut.mutate(launcherOrder.id)}
-                  disabled={confirmMut.isPending}
-                >
-                  {confirmMut.isPending ? "Confirmando..." : "Confirmar"}
-                </Button>
-              ) : null}
-              {launcherOrder && (launcherOrder.status === "CONFIRMED" || launcherOrder.status === "PARTIAL") ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  onClick={() => dispatchMut.mutate(launcherOrder.id)}
-                  disabled={dispatchMut.isPending}
-                >
-                  {dispatchMut.isPending ? "Despachando..." : "Despachar"}
-                </Button>
-              ) : null}
               {launcherOrder?.status === "DISPATCHED" ? (
                 <Button type="button" variant="secondary" className="w-full" onClick={() => setIsCloseDialogOpen(true)}>
                   Cerrar

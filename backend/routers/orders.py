@@ -24,19 +24,8 @@ from plugins.ventas.backend.schemas import (
     SalesOrderUpdateRequest,
 )
 from plugins.ventas.backend.services import orders
-from plugins.stock.backend.common import build_action_context
 
 router = APIRouter(prefix="/orders", tags=["ventas"])
-
-
-def _dispatch_warehouse_id(tenant_context: TenantContext) -> str:
-    branch_id = tenant_context.current_branch_id
-    if branch_id and tenant_context.has_warehouse_access(branch_id):
-        return branch_id
-    warehouse_ids = tenant_context.current_warehouse_ids
-    if warehouse_ids and len(warehouse_ids) == 1:
-        return warehouse_ids[0]
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No hay almacén/sucursal para despachar")
 
 
 def _serialize_order(order: SalesOrder) -> dict:
@@ -70,8 +59,19 @@ def _serialize_order_detail(order: SalesOrder) -> dict:
         {
             "id": item.id,
             "product_id": item.product_id,
+            "product_code": item.product_code,
+            "sunat_product_code": item.sunat_product_code,
+            "sunat_product_scheme": item.sunat_product_scheme,
+            "description": item.description,
+            "unit_code": item.unit_code,
+            "unit_scheme": item.unit_scheme,
             "quantity": float(item.quantity),
+            "unit_value": float(item.unit_value),
             "unit_price": float(item.unit_price),
+            "discount_amount": float(item.discount_amount),
+            "tax_affectation_code": item.tax_affectation_code,
+            "subtotal": float(item.subtotal),
+            "tax_amount": float(item.tax_amount),
             "line_total": float(item.line_total),
             "tax_rate": float(item.tax_rate),
             "dispatched_qty": float(item.dispatched_qty),
@@ -211,8 +211,6 @@ def dispatch_order(
         order = orders.dispatch_order(
             db,
             order=order,
-            warehouse_id=_dispatch_warehouse_id(tenant_context),
-            action_context=build_action_context(request, tenant_context),
             user_id=tenant_context.current_user_id,
             reason=payload.reason if payload else None,
         )

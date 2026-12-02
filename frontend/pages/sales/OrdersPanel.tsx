@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "../../../../../apps/web/src/lib/react-query";
-import { Link } from "../../../../../apps/web/src/lib/router";
 import { Alert } from "@systutor/shell/ui/alert";
 import { Badge } from "@systutor/shell/ui/badge";
 import { Button } from "@systutor/shell/ui/button";
@@ -11,10 +10,8 @@ import { PaginatedDataTable } from "@systutor/shell/ui/paginated-data-table";
 import { DataTable } from "@systutor/shell/ui/data-table";
 import { CommerceSection } from "../../../../commerce/frontend/components";
 import { listCustomers } from "../../../../crm/frontend/api";
-import { listAllProducts, listProductPrices } from "../../../../productos/frontend/api";
 import { createOrder, listOrders } from "../../api";
 import type { SalesDocumentType, SalesOrder, SalesOrderItemPayload } from "../../types";
-import type { ProductListItem } from "../../../../productos/frontend/types";
 
 const STATUS_BADGE: Record<string, string> = {
   DRAFT: "border-border bg-muted text-muted-foreground",
@@ -37,21 +34,19 @@ const STATUS_LABEL: Record<string, string> = {
 type OrdersPanelProps = {
   error: string | null;
   setError: (value: string | null) => void;
-  products: ProductListItem[];
   onOrderClick: (order: SalesOrder) => void;
-  onOpenReport: () => void;
 };
 
-export function OrdersPanel({ error, setError, products, onOrderClick, onOpenReport }: OrdersPanelProps) {
+export function OrdersPanel({ error, setError, onOrderClick }: OrdersPanelProps) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null);
   const [batchTotalTouched, setBatchTotalTouched] = useState(false);
-  const [itemPriceError, setItemPriceError] = useState<string | null>(null);
-  const [itemDraft, setItemDraft] = useState<{ product_id: string; quantity: string; unit_price: string; line_total: string; tax_rate: string }>({
+  const [itemDraft, setItemDraft] = useState<{ product_id: string; description: string; quantity: string; unit_price: string; line_total: string; tax_rate: string }>({
     product_id: "",
+    description: "",
     quantity: "1",
     unit_price: "",
     line_total: "",
@@ -127,7 +122,6 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
       value: customer.id,
       label: customer.display_name ?? customer.legal_name ?? customer.document_number ?? "Sin nombre",
     }));
-  const productOptions = products.map((product) => ({ value: product.id, label: `${product.sku} · ${product.name}` }));
   const itemRows = createForm.items.map((item, index) => ({ ...item, index }));
   const fiscalTotals = createForm.items.reduce(
     (totals, item) => {
@@ -161,9 +155,8 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
 
   function openNewItemDialog() {
     setEditingItemIndex(null);
-    setItemDraft({ product_id: "", quantity: "1", unit_price: "", line_total: "", tax_rate: "18" });
+    setItemDraft({ product_id: "", description: "", quantity: "1", unit_price: "", line_total: "", tax_rate: "18" });
     setBatchTotalTouched(false);
-    setItemPriceError(null);
     setIsItemDialogOpen(true);
   }
 
@@ -173,34 +166,14 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
     setEditingItemIndex(index);
     setItemDraft({
       product_id: item.product_id,
+      description: item.description ?? "",
       quantity: String(item.quantity),
       unit_price: String(item.unit_price),
       line_total: String(item.line_total ?? Number((item.quantity * item.unit_price).toFixed(2))),
       tax_rate: String(item.tax_rate ?? 18),
     });
     setBatchTotalTouched(false);
-    setItemPriceError(null);
     setIsItemDialogOpen(true);
-  }
-
-  async function applyProductPrice(productId: string) {
-    setItemPriceError(null);
-    setItemDraft((current) => ({ ...current, product_id: productId, unit_price: "", line_total: "" }));
-    if (!productId) return;
-    try {
-      const prices = await listProductPrices(productId);
-      const today = new Date().toISOString().slice(0, 10);
-      const activePrices = prices.filter((price) => !price.valid_to || price.valid_to >= today);
-      const selectedPrice = activePrices.find((price) => price.price_list === "UNITARIO") ?? activePrices[0];
-      if (!selectedPrice) {
-        setItemPriceError("El producto no tiene precio vigente en productos.");
-        return;
-      }
-      setItemDraft((current) => ({ ...current, unit_price: String(selectedPrice.amount) }));
-      setBatchTotalTouched(false);
-    } catch (err) {
-      setItemPriceError(err instanceof Error ? err.message : "Error al cargar precio del producto");
-    }
   }
 
   function saveItemDraft() {
@@ -210,7 +183,9 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
     const parsedTaxRate = Number(itemDraft.tax_rate.trim().replace(",", "."));
     const parsedLineTotal = normalizedLineTotal ? Number(normalizedLineTotal) : inferredLineTotal;
     const nextItem: SalesOrderItemPayload = {
-      product_id: itemDraft.product_id,
+      product_id: itemDraft.product_id || null,
+      description: itemDraft.description,
+      unit_code: "NIU",
       quantity: Number(normalizedQuantity) || 0,
       unit_price: Number(normalizedUnitPrice) || 0,
       line_total: parsedLineTotal ?? undefined,
@@ -239,10 +214,6 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
         description="Gestiona órdenes de clientes y cruza el flujo comercial con CRM, inventario y logística."
         actions={
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={onOpenReport}>Reporte de ventas</Button>
-            <Link to="/app/crm/customers">
-              <Button variant="secondary">Clientes</Button>
-            </Link>
             <Button
               onClick={() => {
                 setCreateForm({
@@ -276,9 +247,6 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
               className="h-9 rounded-md border border-input bg-background px-3 text-sm"
             >
               <option value="">Todos</option>
-              <option value="DRAFT">Borrador</option>
-              <option value="CONFIRMED">Confirmado</option>
-              <option value="PARTIAL">Parcial</option>
               <option value="DISPATCHED">Despachado</option>
               <option value="CANCELLED">Cancelado</option>
               <option value="CLOSED">Cerrado</option>
@@ -432,7 +400,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                   {
                     key: "product",
                     header: "Producto",
-                    render: (row: (typeof itemRows)[number]) => productOptions.find((option) => option.value === row.product_id)?.label ?? "Sin producto",
+                    render: (row: (typeof itemRows)[number]) => row.description ?? "Sin producto",
                   },
                   { key: "quantity", header: "Cantidad", render: (row: (typeof itemRows)[number]) => row.quantity },
                   { key: "unit_price", header: "Precio unitario", render: (row: (typeof itemRows)[number]) => row.unit_price },
@@ -496,7 +464,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
         <Dialog
           open={isItemDialogOpen}
           title={editingItemIndex === null ? "Agregar producto" : "Editar producto"}
-          description="Selecciona el producto y completa cantidad, precio unitario y total antes de volver a la tabla."
+          description="Escribe el producto y completa cantidad, precio unitario y total antes de volver a la tabla."
           onClose={() => setIsItemDialogOpen(false)}
           maxWidthClassName="max-w-xl"
         >
@@ -509,13 +477,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
           >
             <label className="block space-y-2 text-sm text-foreground">
               <span>Producto</span>
-              <Combobox
-                value={itemDraft.product_id}
-                onChange={(value) => { void applyProductPrice(value); }}
-                options={productOptions}
-                placeholder="Buscar producto"
-                searchPlaceholder="SKU o nombre"
-              />
+              <Input value={itemDraft.description} onChange={(e) => setItemDraft((current) => ({ ...current, description: e.target.value }))} placeholder="Nombre del producto" />
             </label>
             <div className="grid gap-4 md:grid-cols-2">
               <label className="block space-y-2 text-sm text-foreground">
@@ -524,7 +486,7 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
               </label>
               <label className="block space-y-2 text-sm text-foreground">
                 <span>Precio unitario</span>
-                <Input value={itemDraft.unit_price} onChange={(e) => { setItemPriceError(null); setItemDraft((current) => ({ ...current, unit_price: e.target.value })); }} placeholder="Precio con IGV" />
+                <Input value={itemDraft.unit_price} onChange={(e) => setItemDraft((current) => ({ ...current, unit_price: e.target.value }))} placeholder="Precio con IGV" />
               </label>
               <label className="block space-y-2 text-sm text-foreground">
                 <span>IGV %</span>
@@ -542,12 +504,11 @@ export function OrdersPanel({ error, setError, products, onOrderClick, onOpenRep
                 <p className="text-xs text-muted-foreground">Se autocalcula con cantidad y precio, pero puedes modificarlo.</p>
               </div>
             </div>
-            {itemPriceError ? <Alert title="Precio requerido">{itemPriceError}</Alert> : null}
             <div className="flex justify-end gap-3">
               <Button type="button" variant="secondary" onClick={() => setIsItemDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={!itemDraft.product_id || !itemDraft.unit_price}>
+              <Button type="submit" disabled={!itemDraft.description.trim() || !itemDraft.unit_price}>
                 Guardar
               </Button>
             </div>

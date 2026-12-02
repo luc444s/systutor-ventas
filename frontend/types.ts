@@ -58,9 +58,20 @@ export type SalesOrderPage = {
 };
 
 export type SalesOrderItemPayload = {
-  product_id: string;
+  product_id?: string | null;
+  product_code?: string | null;
+  sunat_product_code?: string | null;
+  sunat_product_scheme?: string | null;
+  description: string;
+  unit_code?: string;
+  unit_scheme?: string | null;
   quantity: number;
+  unit_value?: number | null;
   unit_price: number;
+  discount_amount?: number;
+  tax_affectation_code?: string;
+  subtotal?: number | null;
+  tax_amount?: number | null;
   line_total?: number | null;
   tax_rate?: number;
 };

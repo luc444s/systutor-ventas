@@ -5,7 +5,7 @@ import { Button } from "@systutor/shell/ui/button";
 import { PaginatedDataTable } from "@systutor/shell/ui/paginated-data-table";
 import { Dialog } from "@systutor/shell/ui/dialog";
 import { CommerceSection } from "../../../../commerce/frontend/components";
-import { listEmissions, getEmission } from "../api";
+import { downloadEmissionZip, listEmissions } from "../api";
 import { FiscalStatusBadge } from "../components/FiscalStatusBadge";
 import type { FiscalEmission, FiscalEmissionStatus } from "../api";
 
@@ -29,6 +29,24 @@ export function EmisionesPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [docTypeFilter, setDocTypeFilter] = useState("");
   const [selectedEmission, setSelectedEmission] = useState<FiscalEmission | null>(null);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+
+  const handleDownloadZip = async () => {
+    if (!selectedEmission) return;
+    setDownloadingZip(true);
+    try {
+      const download = await downloadEmissionZip(selectedEmission.id);
+      const bytes = Uint8Array.from(atob(download.content_base64), (character) => character.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: download.mime_type }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = download.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloadingZip(false);
+    }
+  };
 
   const emissionsQuery = useQuery({
     queryKey: ["ventas", "emissions", "list", { status: statusFilter, docType: docTypeFilter }],
@@ -102,7 +120,15 @@ export function EmisionesPage() {
         title="Detalle de emisión"
         description={selectedEmission ? `${selectedEmission.document_type} ${selectedEmission.document_series}-${selectedEmission.document_number}` : undefined}
         onClose={() => setSelectedEmission(null)}
-        maxWidthClassName="max-w-lg"
+        widthClassName="w-[400px]"
+        maxWidthClassName="max-w-[400px]"
+        actions={selectedEmission?.cdr_zip_path ? (
+          <div className="flex justify-end">
+            <Button type="button" disabled={downloadingZip} onClick={() => { void handleDownloadZip(); }}>
+              {downloadingZip ? "Descargando…" : "Descargar ZIP"}
+            </Button>
+          </div>
+        ) : undefined}
       >
         {selectedEmission && (
           <div className="space-y-3 text-sm">

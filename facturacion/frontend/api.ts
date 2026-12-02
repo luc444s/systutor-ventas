@@ -26,10 +26,19 @@ export type FiscalEmission = {
   sunat_error_message: string | null;
   xml_filename: string | null;
   xml_signed_hash: string | null;
+  cdr_zip_path: string | null;
+  cdr_zip_hash: string | null;
+  cdr_zip_size: number | null;
   attempt_count: number;
   last_attempt_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type EmissionZipDownload = {
+  filename: string;
+  mime_type: "application/zip";
+  content_base64: string;
 };
 
 export type FiscalEmissionPage = {
@@ -48,6 +57,10 @@ export function listEmissions(params: Record<string, unknown> = {}) {
 
 export function getEmission(id: string) {
   return apiRequest<FiscalEmission>(`${EMISSIONS_BASE}/${id}`);
+}
+
+export function downloadEmissionZip(id: string) {
+  return apiRequest<EmissionZipDownload>(`${EMISSIONS_BASE}/${id}/zip`);
 }
 
 export function emitSunatOrder(orderId: string) {

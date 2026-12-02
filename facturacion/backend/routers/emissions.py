@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from systutor.api.deps import get_db_session
@@ -13,6 +16,8 @@ from plugins.ventas.facturacion.backend.schemas import (
 from plugins.ventas.facturacion.backend.services import emissions
 
 router = APIRouter(prefix="/emissions", tags=["ventas-emisiones"])
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[5]
 
 DB_SESSION = Depends(get_db_session)
 TENANT_CONTEXT = Depends(get_current_tenant_context)
@@ -57,6 +62,30 @@ def get_emission_endpoint(
     if emission is None:
         raise HTTPException(status_code=404, detail="Emisión no encontrada")
     return FiscalEmissionRead.model_validate(emission)
+
+
+@router.get("/{emission_id}/zip", dependencies=[REQUIRE_EMISSION_READ])
+def download_emission_zip_endpoint(
+    emission_id: str,
+    db: Session = DB_SESSION,
+    tenant_context=Depends(get_current_tenant_context),
+) -> dict[str, str]:
+    emission = emissions.get_emission(
+        db, tenant_id=tenant_context.current_tenant_id, emission_id=emission_id
+    )
+    if emission is None or not emission.cdr_zip_path:
+        raise HTTPException(status_code=404, detail="ZIP CDR no encontrado")
+
+    storage_path = (_PROJECT_ROOT / emission.cdr_zip_path).resolve()
+    project_root = _PROJECT_ROOT.resolve()
+    if project_root not in storage_path.parents or not storage_path.is_file():
+        raise HTTPException(status_code=404, detail="ZIP CDR no encontrado")
+
+    return {
+        "filename": storage_path.name,
+        "mime_type": "application/zip",
+        "content_base64": base64.b64encode(storage_path.read_bytes()).decode("ascii"),
+    }
 
 
 @router.post("/{emission_id}/retry", response_model=FiscalEmissionRead, dependencies=[REQUIRE_EMISSION_MANAGE])

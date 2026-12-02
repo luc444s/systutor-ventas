@@ -28,19 +28,18 @@ def get_sales_orders_report(db: Session, *, tenant_id: str, start: datetime, end
             """
             SELECT
               i.product_id,
-              p.sku,
-              p.name,
+              i.product_code AS sku,
+              i.description AS name,
               COALESCE(SUM(i.quantity), 0) AS quantity,
               COALESCE(SUM(i.line_total), 0) AS amount
             FROM ventas_orders o
             JOIN ventas_order_items i ON i.order_id = o.id
-            LEFT JOIN prod_products p ON p.id = i.product_id AND p.tenant_id = o.tenant_id
             WHERE o.tenant_id = :tenant_id
               AND o.created_at >= :start
               AND o.created_at <= :end
               AND o.status NOT IN ('DRAFT', 'CANCELLED')
-            GROUP BY i.product_id, p.sku, p.name
-            ORDER BY amount DESC, p.name ASC
+            GROUP BY i.product_id, i.product_code, i.description
+            ORDER BY amount DESC, name ASC
             """
         ),
         {"tenant_id": tenant_id, "start": start, "end": end},

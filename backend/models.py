@@ -26,22 +26,11 @@ def _utc_now() -> datetime:
 
 class SalesOrder(Base):
     __tablename__ = "ventas_orders"
-    __table_args__ = (
-        Index(
-            "uq_ventas_orders_tenant_source_quote_id",
-            "tenant_id",
-            "source_quote_id",
-            unique=True,
-        ),
-    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
     customer_id: Mapped[str | None] = mapped_column(
         ForeignKey("crm_customers.id"), nullable=True, index=True
-    )
-    source_quote_id: Mapped[str | None] = mapped_column(
-        ForeignKey("ventas_quote_drafts.id"), nullable=True, index=True
     )
     document_type: Mapped[str] = mapped_column(String(20), nullable=False, default="FACTURA")
     customer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -95,9 +84,20 @@ class SalesOrderItem(Base):
     order_id: Mapped[str] = mapped_column(
         ForeignKey("ventas_orders.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    product_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    product_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    product_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    sunat_product_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    sunat_product_scheme: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    description: Mapped[str] = mapped_column(String(255), nullable=False)
+    unit_code: Mapped[str] = mapped_column(String(10), nullable=False, default="NIU")
+    unit_scheme: Mapped[str | None] = mapped_column(String(20), nullable=True)
     quantity: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    unit_value: Mapped[float] = mapped_column(Numeric(14, 4), nullable=False)
     unit_price: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    discount_amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    tax_affectation_code: Mapped[str] = mapped_column(String(4), nullable=False, default="10")
+    subtotal: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    tax_amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
     line_total: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
     tax_rate: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False, default=18)
     dispatched_qty: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False, default=0)
