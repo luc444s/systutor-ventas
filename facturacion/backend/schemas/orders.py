@@ -23,6 +23,9 @@ class FiscalEmissionRead(BaseModel):
     sunat_error_message: str | None
     xml_filename: str | None
     xml_signed_hash: str | None
+    xml_path: str | None
+    xml_size: int | None
+    xml_saved_at: datetime | None
     cdr_zip_path: str | None
     cdr_zip_hash: str | None
     cdr_zip_size: int | None

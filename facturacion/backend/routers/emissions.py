@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -86,6 +87,25 @@ def download_emission_zip_endpoint(
         "mime_type": "application/zip",
         "content_base64": base64.b64encode(storage_path.read_bytes()).decode("ascii"),
     }
+
+
+@router.get("/{emission_id}/xml", dependencies=[REQUIRE_EMISSION_READ])
+def download_emission_xml_endpoint(
+    emission_id: str,
+    db: Session = DB_SESSION,
+    tenant_context=Depends(get_current_tenant_context),
+) -> dict[str, str]:
+    emission = emissions.get_emission(db, tenant_id=tenant_context.current_tenant_id, emission_id=emission_id)
+    if emission is None or not emission.xml_path or not emission.xml_signed_hash:
+        raise HTTPException(status_code=404, detail="XML firmado no encontrado")
+    storage_root = (_PROJECT_ROOT / "storage" / "sunat" / "xml").resolve()
+    storage_path = (_PROJECT_ROOT / emission.xml_path).resolve()
+    if storage_root not in storage_path.parents or not storage_path.is_file():
+        raise HTTPException(status_code=404, detail="XML firmado no encontrado")
+    content = storage_path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != emission.xml_signed_hash:
+        raise HTTPException(status_code=409, detail="XML firmado no coincide con su hash")
+    return {"filename": storage_path.name, "mime_type": "application/xml", "content_base64": base64.b64encode(content).decode("ascii")}
 
 
 @router.post("/{emission_id}/retry", response_model=FiscalEmissionRead, dependencies=[REQUIRE_EMISSION_MANAGE])

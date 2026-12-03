@@ -69,6 +69,22 @@ def sign_document(payload: dict) -> dict:
     return _call_adapter("/documents/sign", payload)
 
 
+def send_signed_document(payload: dict, xml_base64: str, xml_signed_hash: str) -> dict:
+    """Send already signed bytes. This emitting operation never falls back to CLI."""
+    body = {**payload, "xml_base64": xml_base64, "xml_signed_hash": xml_signed_hash}
+    try:
+        response = httpx.post(f"{ADAPTER_URL}/documents/send-signed", json=body, timeout=90.0)
+        response.raise_for_status()
+        return response.json()
+    except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout) as exc:
+        raise PreTransportEmissionError(str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        error_type = PreTransportEmissionError if exc.response.status_code in _PRE_TRANSPORT_STATUS_CODES else AmbiguousEmissionError
+        raise error_type(str(exc)) from exc
+    except Exception as exc:
+        raise AmbiguousEmissionError(str(exc)) from exc
+
+
 def consult_status(payload: dict) -> dict:
     """Consult SUNAT for an already issued document without re-sending it."""
     return _call_adapter("/documents/status", payload)

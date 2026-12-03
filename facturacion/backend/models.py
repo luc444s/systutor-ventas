@@ -40,6 +40,9 @@ class FiscalEmission(Base):
 
     xml_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     xml_signed_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    xml_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    xml_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    xml_saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cdr_zip_base64: Mapped[str | None] = mapped_column(Text, nullable=True)
     cdr_zip_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     cdr_zip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)

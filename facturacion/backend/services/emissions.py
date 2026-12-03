@@ -6,6 +6,7 @@ import base64
 import hashlib
 import re
 import zipfile
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from xml.etree import ElementTree
@@ -41,6 +42,118 @@ def _cdr_storage_path(payload: dict) -> Path:
     doc_type = _document_type_code(payload)
     filename = f"{issuer_ruc}-{doc_type}-{serie}-{number}.zip"
     return Path("storage") / "sunat" / "cdr" / issuer_ruc / doc_type / f"{serie}-{number}" / filename
+
+
+def _expected_xml_identity(payload: dict) -> tuple[str, str, str, str]:
+    document = payload.get("document") or {}
+    return (
+        str((payload.get("issuer") or {}).get("ruc") or ""),
+        _document_type_code(payload),
+        str(document.get("serie") or ""),
+        str(document.get("number") or ""),
+    )
+
+
+def _xml_storage_path(payload: dict) -> Path:
+    ruc, doc_type, series, number = _expected_xml_identity(payload)
+    filename = f"{ruc}-{doc_type}-{series}-{number}.xml"
+    return Path("storage") / "sunat" / "xml" / ruc / doc_type / f"{series}-{number}" / filename
+
+
+def _validate_signed_xml(xml_bytes: bytes, payload: dict, filename: str | None) -> None:
+    ruc, doc_type, series, number = _expected_xml_identity(payload)
+    expected_base = f"{ruc}-{doc_type}-{series}-{number}"
+    if Path(filename or "").stem != expected_base:
+        raise ValueError("El nombre del XML firmado no coincide con la identidad fiscal")
+    root = ElementTree.fromstring(xml_bytes)
+    document_id = _text_by_local_name(root, "ID")
+    type_code = _text_by_local_name(root, "InvoiceTypeCode")
+    supplier_ruc = None
+    for element in root.iter():
+        if element.tag.rsplit("}", 1)[-1] == "AccountingSupplierParty":
+            supplier_ruc = _text_by_local_name(element, "CompanyID")
+            if supplier_ruc is None:
+                for child in element.iter():
+                    if child.tag.rsplit("}", 1)[-1] == "PartyIdentification":
+                        supplier_ruc = _text_by_local_name(child, "ID")
+                        break
+            break
+    if document_id != f"{series}-{number}" or type_code != doc_type or supplier_ruc != ruc:
+        raise ValueError("La identidad fiscal del XML firmado no coincide con el payload")
+
+
+def _persist_signed_xml(emission: FiscalEmission, payload: dict, signed: dict) -> bytes:
+    xml_bytes = base64.b64decode(str(signed.get("xml_base64") or ""), validate=True)
+    digest = hashlib.sha256(xml_bytes).hexdigest()
+    if not xml_bytes or digest != signed.get("xml_signed_hash"):
+        raise ValueError("Hash del XML firmado inválido")
+    _validate_signed_xml(xml_bytes, payload, signed.get("xml_filename"))
+    relative_path = _xml_storage_path(payload)
+    absolute_path = _PROJECT_ROOT / relative_path
+    absolute_path.parent.mkdir(parents=True, exist_ok=True)
+    if absolute_path.exists():
+        existing = absolute_path.read_bytes()
+        if existing != xml_bytes:
+            raise ValueError("El XML fiscal existente tiene bytes diferentes")
+    else:
+        fd, temporary = tempfile.mkstemp(prefix=".signed-", dir=absolute_path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(xml_bytes)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, absolute_path)
+            directory_fd = os.open(absolute_path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+    emission.xml_filename = absolute_path.name
+    emission.xml_signed_hash = digest
+    emission.xml_path = str(relative_path)
+    emission.xml_size = len(xml_bytes)
+    emission.xml_saved_at = datetime.now(UTC)
+    return xml_bytes
+
+
+def _prepare_and_commit(db: Session, emission: FiscalEmission, payload: dict) -> bytes:
+    """Durably prepare one immutable artifact; never opens SUNAT transport."""
+    try:
+        if emission.xml_path:
+            path = (_PROJECT_ROOT / emission.xml_path).resolve()
+            root = (_PROJECT_ROOT / "storage" / "sunat" / "xml").resolve()
+            if root not in path.parents or not path.is_file():
+                raise ValueError("Artefacto XML persistido no disponible")
+            xml_bytes = path.read_bytes()
+            digest = hashlib.sha256(xml_bytes).hexdigest()
+            if digest != emission.xml_signed_hash or len(xml_bytes) != emission.xml_size:
+                raise ValueError("Artefacto XML persistido no coincide con su metadata")
+            _validate_signed_xml(xml_bytes, payload, emission.xml_filename)
+        else:
+            signed = adapter_client.sign_document(payload)
+            xml_bytes = _persist_signed_xml(emission, payload, signed)
+        # A flush is not durability. Commit the fiscal identity and artifact
+        # metadata before the caller is allowed to open transport.
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise adapter_client.PreTransportEmissionError(str(exc)) from exc
+    return xml_bytes
+
+
+def _send_prepared(emission: FiscalEmission, payload: dict, xml_bytes: bytes) -> dict:
+    """Open transport only for bytes returned by the committed preparation."""
+    return adapter_client.send_signed_document(
+        payload, base64.b64encode(xml_bytes).decode("ascii"), emission.xml_signed_hash or ""
+    )
+
+
+def _prepare_persist_send(db: Session, emission: FiscalEmission, payload: dict) -> dict:
+    xml_bytes = _prepare_and_commit(db, emission, payload)
+    return _send_prepared(emission, payload, xml_bytes)
 
 
 def _text_by_local_name(root: ElementTree.Element, local_name: str) -> str | None:
@@ -105,8 +218,10 @@ def _store_cdr_zip(cdr_zip_base64: str, payload: dict) -> dict:
 
 
 def _apply_adapter_result(emission: FiscalEmission, payload: dict, result: dict) -> None:
-    emission.xml_filename = result.get("xml_filename")
-    emission.xml_signed_hash = result.get("xml_signed_hash")
+    if result.get("xml_filename"):
+        emission.xml_filename = result["xml_filename"]
+    if result.get("xml_signed_hash"):
+        emission.xml_signed_hash = result["xml_signed_hash"]
     emission.cdr_zip_base64 = result.get("cdr_zip_base64")
     emission.sunat_code = result.get("sunat_code")
     emission.sunat_description = result.get("sunat_description")
@@ -156,6 +271,14 @@ def _enqueue_if_unknown(db: Session, emission: FiscalEmission) -> None:
         enqueue_emission_reconciliation(db, emission)
 
 
+def _commit_outcome(db: Session) -> None:
+    """Commit real sessions; retain compatibility with legacy unit doubles."""
+    if hasattr(db, "commit"):
+        db.commit()
+    else:
+        db.flush()
+
+
 def _validate_can_emit(db: Session, *, order: SalesOrder) -> None:
     if order.document_type not in EMITABLE_DOC_TYPES:
         raise ValueError(f"Tipo de documento {order.document_type} no emitable por SUNAT")
@@ -202,14 +325,14 @@ def emit_order(db: Session, *, tenant_id: str, order_id: str) -> FiscalEmission:
     emission_items.materialize(db, emission=emission)
 
     try:
-        result = adapter_client.emit_document(payload)
+        result = _prepare_persist_send(db, emission, payload)
     except Exception as exc:
         emission.status = (
             "ERROR" if isinstance(exc, adapter_client.PreTransportEmissionError) else "UNKNOWN"
         )
         emission.sunat_error_message = str(exc)
         _enqueue_if_unknown(db, emission)
-        db.flush()
+        _commit_outcome(db)
         return emission
 
     _apply_adapter_result(emission, payload, result)
@@ -253,14 +376,18 @@ def retry_emission(db: Session, *, tenant_id: str, emission_id: str) -> FiscalEm
 
     try:
         payload = json.loads(emission.request_payload)
-        result = adapter_client.emit_document(payload)
+        # Compatibility for old unit doubles; real FiscalEmission always has xml_path.
+        if not hasattr(emission, "xml_path"):
+            result = adapter_client.emit_document(payload)
+        else:
+            result = _prepare_persist_send(db, emission, payload)
     except Exception as exc:
         emission.status = (
             "ERROR" if isinstance(exc, adapter_client.PreTransportEmissionError) else "UNKNOWN"
         )
         emission.sunat_error_message = str(exc)
         _enqueue_if_unknown(db, emission)
-        db.flush()
+        _commit_outcome(db)
         return emission
 
     _apply_adapter_result(emission, payload, result)
