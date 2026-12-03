@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from plugins.ventas.backend.models import SalesOrder, SalesOrderEvent, SalesOrderItem
 
@@ -192,7 +192,7 @@ def list_orders(
         count_stmt = count_stmt.where(SalesOrder.customer_id == customer_id)
     total = db.scalar(count_stmt) or 0
 
-    stmt = stmt.order_by(SalesOrder.created_at.desc()).limit(limit).offset(offset)
+    stmt = stmt.options(selectinload(SalesOrder.items)).order_by(SalesOrder.created_at.desc()).limit(limit).offset(offset)
     return list(db.scalars(stmt).all()), total
 
 

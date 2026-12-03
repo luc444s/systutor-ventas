@@ -50,6 +50,7 @@ def _serialize_order(order: SalesOrder) -> dict:
         "document_series": order.document_series,
         "document_number": order.document_number,
         "document_full_number": order.document_full_number,
+        "total_amount": round(sum(float(item.line_total) for item in order.items), 2),
     }
 
 

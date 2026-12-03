@@ -19,6 +19,7 @@ export type FiscalEmission = {
   document_series: string;
   document_number: number;
   status: FiscalEmissionStatus;
+  total?: number;
   sunat_code: string | null;
   sunat_description: string | null;
   sunat_notes: string | null;

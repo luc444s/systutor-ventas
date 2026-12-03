@@ -2,38 +2,25 @@ import type { PluginFrontendContext, PluginFrontendRegistration } from "@systuto
 
 import { SalesOrdersPage } from "./pages/SalesOrdersPage";
 import { EmisionesPage } from "../facturacion/frontend/pages/EmisionesPage";
+import { CentroVentasPage } from "./center/CentroVentasPage";
+import { buildVentasRegistrationData } from "./registration";
+
+const ROUTE_COMPONENTS: Record<string, PluginFrontendRegistration["routes"][number]["component"]> = {
+  "ventas/centro": CentroVentasPage,
+  "ventas/pedidos": SalesOrdersPage,
+  "ventas/emisiones": EmisionesPage,
+};
 
 export function registerPlugin(ctx: PluginFrontendContext): PluginFrontendRegistration {
+  const { routes, navigation } = buildVentasRegistrationData(ctx.appBasePath);
+
   return {
     pluginId: "ventas",
-    routes: [
-      {
-        path: "ventas/pedidos",
-        title: "Órdenes de venta",
-        component: SalesOrdersPage,
-        requiredPermissions: ["ventas.order.read"],
-      },
-      {
-        path: "ventas/emisiones",
-        title: "Emisiones SUNAT",
-        component: EmisionesPage,
-        requiredPermissions: ["ventas.order.read"],
-      },
-    ],
-    navigation: [
-      {
-        to: `${ctx.appBasePath}/ventas/pedidos`,
-        label: "Ventas",
-        requiredPermissions: ["ventas.order.read"],
-        group: "Ventas",
-      },
-      {
-        to: `${ctx.appBasePath}/ventas/emisiones`,
-        label: "Emisiones SUNAT",
-        requiredPermissions: ["ventas.order.read"],
-        group: "Ventas",
-      },
-    ],
+    routes: routes.map((route) => ({
+      ...route,
+      component: ROUTE_COMPONENTS[route.path],
+    })),
+    navigation,
     widgets: [],
   };
 }

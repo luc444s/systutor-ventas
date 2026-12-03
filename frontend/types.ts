@@ -43,6 +43,7 @@ export type SalesOrder = {
   document_series: string | null;
   document_number: number | null;
   document_full_number: string | null;
+  total_amount?: number;
 };
 
 export type SalesOrderDetail = SalesOrder & {

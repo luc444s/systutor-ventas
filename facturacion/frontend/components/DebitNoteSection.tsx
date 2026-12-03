@@ -12,7 +12,7 @@ export function DebitNoteSection({emission}:{emission:FiscalEmission}){
  const context=useQuery({queryKey:["ventas","debit-context",emission.id],queryFn:()=>getDebitNoteContext(emission.id)}),notes=useQuery({queryKey:["ventas","debit-notes",emission.id],queryFn:()=>listDebitNotes(emission.id)}),seriesQuery=useQuery({queryKey:configuracionKeys.documentSeries,queryFn:listDocumentSeries});
  const available=availableDebitNoteSeries(seriesQuery.data??[]);useEffect(()=>{if(!series&&available[0])setSeries(available[0].series)},[available,series]);
  const values={affectedDocumentId:emission.id,series,reasonCode,reason,amount,lineAmounts},validation=validateDebitNote(values),preview=calculatePreview(amount||"0");
- const refresh=()=>client.invalidateQueries({queryKey:["ventas","debit-notes",emission.id]});
+ const refresh=()=>client.invalidateQueries({queryKey:["ventas","debit-notes"]});
  const create=useMutation({mutationFn:()=>createDebitNote(buildDebitNotePayload(values),crypto.randomUUID()),onSuccess:()=>{setAmount("");setLineAmounts({});void refresh()},onError:(e)=>setError(e instanceof Error?e.message:"No se pudo emitir")});
  const reconcile=useMutation({mutationFn:reconcileDebitNote,onSuccess:refresh});const repair=useMutation({mutationFn:repairDebitNoteArtifacts,onSuccess:refresh});
  async function download(id:string,kind:"xml"|"pdf"|"cdr"){const file=await downloadDebitNoteArtifact(id,kind);const bytes=Uint8Array.from(atob(file.content_base64),x=>x.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:file.mime_type}));const link=document.createElement("a");link.href=url;link.download=file.filename;link.click();URL.revokeObjectURL(url);}

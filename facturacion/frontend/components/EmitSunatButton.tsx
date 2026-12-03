@@ -20,7 +20,7 @@ export function EmitSunatButton({ orderId, documentType, latestEmission }: EmitS
     mutationFn: () => emitSunatOrder(orderId),
     onSuccess: (emission) => {
       setError(null);
-      queryClient.invalidateQueries({ queryKey: ["ventas", "emissions", orderId] });
+      queryClient.invalidateQueries({ queryKey: ["ventas", "emissions"] });
       queryClient.invalidateQueries({ queryKey: ["ventas", "orders"] });
     },
     onError: (err) => setError(err instanceof Error ? err.message : "Error al emitir a SUNAT"),
@@ -30,7 +30,7 @@ export function EmitSunatButton({ orderId, documentType, latestEmission }: EmitS
     mutationFn: (emissionId: string) => retryEmission(emissionId),
     onSuccess: (emission) => {
       setError(null);
-      queryClient.invalidateQueries({ queryKey: ["ventas", "emissions", orderId] });
+      queryClient.invalidateQueries({ queryKey: ["ventas", "emissions"] });
       queryClient.invalidateQueries({ queryKey: ["ventas", "orders"] });
     },
     onError: (err) => setError(err instanceof Error ? err.message : "Error al reintentar emisión"),

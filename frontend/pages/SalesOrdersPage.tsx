@@ -1,164 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "../../../../apps/web/src/lib/react-query";
 import { useState } from "react";
-import { Button } from "@systutor/shell/ui/button";
-import { Dialog } from "@systutor/shell/ui/dialog";
-import { listOrderEmissions } from "../../facturacion/frontend/api";
-import { EmitSunatButton } from "../../facturacion/frontend/components/EmitSunatButton";
-import { cancelOrder, closeOrder } from "../api";
 import { OrdersPanel } from "./sales/OrdersPanel";
+import { OrderActionsDialog } from "./sales/OrderActionsDialog";
 import type { SalesOrder } from "../types";
 
 export function SalesOrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [launcherOrder, setLauncherOrder] = useState<SalesOrder | null>(null);
-  const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
-  const [closeReason, setCloseReason] = useState("");
-  const queryClient = useQueryClient();
-
-  const emissionsQuery = useQuery({
-    queryKey: ["ventas", "emissions", launcherOrder?.id],
-    queryFn: () => listOrderEmissions(launcherOrder!.id, { limit: 1 }),
-    enabled: launcherOrder !== null,
-  });
-  const latestEmission = emissionsQuery.data?.items?.[0] ?? null;
 
   function openLauncher(order: SalesOrder) {
     setError(null);
-    setIsCloseDialogOpen(false);
-    setCloseReason("");
     setLauncherOrder(order);
   }
-
-  function closeLauncher() {
-    setLauncherOrder(null);
-    setIsCloseDialogOpen(false);
-    setCloseReason("");
-  }
-
-  const cancelMut = useMutation({
-    mutationFn: (orderId: string) => cancelOrder(orderId),
-    onSuccess: (updatedOrder) => {
-      setLauncherOrder(updatedOrder);
-      setError(null);
-      queryClient.invalidateQueries({ queryKey: ["ventas", "orders"] });
-    },
-    onError: (err) => setError(err instanceof Error ? err.message : "Error al cancelar"),
-  });
-
-  const closeMut = useMutation({
-    mutationFn: (orderId: string) => closeOrder(orderId, closeReason),
-    onSuccess: (updatedOrder) => {
-      setLauncherOrder(updatedOrder);
-      setIsCloseDialogOpen(false);
-      setCloseReason("");
-      setError(null);
-      queryClient.invalidateQueries({ queryKey: ["ventas", "orders"] });
-    },
-    onError: (err) => setError(err instanceof Error ? err.message : "Error al cerrar"),
-  });
 
   return (
     <>
       <OrdersPanel error={error} setError={setError} onOrderClick={openLauncher} />
-
-      <Dialog
-        open={launcherOrder !== null}
-        title="Acciones de pedido"
-        description={
-          launcherOrder
-            ? `${launcherOrder.document_full_number ?? launcherOrder.id.slice(0, 8)} · ${launcherOrder.customer?.name ?? "Sin cliente"} · ${launcherOrder.status}`
-            : undefined
-        }
-        onClose={closeLauncher}
-        maxWidthClassName="max-w-md"
-        zIndexClassName="z-[990]"
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Selecciona una acción del pedido sin perder el contexto activo.
-          </p>
-
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Acciones del pedido</p>
-            <div className="grid gap-3">
-              {launcherOrder?.status === "DISPATCHED" ? (
-                <Button type="button" variant="secondary" className="w-full" onClick={() => setIsCloseDialogOpen(true)}>
-                  Cerrar
-                </Button>
-              ) : null}
-              {launcherOrder && (launcherOrder.status === "DRAFT" || launcherOrder.status === "CONFIRMED" || launcherOrder.status === "PARTIAL") ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  onClick={() => cancelMut.mutate(launcherOrder.id)}
-                  disabled={cancelMut.isPending}
-                >
-                  {cancelMut.isPending ? "Cancelando..." : "Cancelar"}
-                </Button>
-              ) : null}
-            </div>
-          </div>
-
-          {launcherOrder && (launcherOrder.status === "CONFIRMED" || launcherOrder.status === "PARTIAL" || launcherOrder.status === "DISPATCHED") && (launcherOrder.document_type === "FACTURA" || launcherOrder.document_type === "BOLETA") ? (
-            <div className="space-y-2">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Emisión SUNAT</p>
-              <EmitSunatButton
-                orderId={launcherOrder.id}
-                documentType={launcherOrder.document_type}
-                latestEmission={latestEmission}
-              />
-            </div>
-          ) : null}
-        </div>
-      </Dialog>
-
-      <Dialog
-        open={isCloseDialogOpen}
-        title="Cerrar pedido administrativamente"
-        description="El cierre registra diferencias aceptadas. Requiere motivo y es irreversible."
-        onClose={() => {
-          setIsCloseDialogOpen(false);
-          setCloseReason("");
-        }}
-        zIndexClassName="z-[995]"
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (launcherOrder && closeReason.trim()) closeMut.mutate(launcherOrder.id);
-          }}
-        >
-          <div className="space-y-3">
-            <label className="block space-y-1 text-sm">
-              <span className="text-muted-foreground">Motivo del cierre *</span>
-              <textarea
-                rows={3}
-                value={closeReason}
-                onChange={(e) => setCloseReason(e.target.value)}
-                placeholder="Ej: pedido cerrado por ajuste comercial"
-                required
-                className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </label>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  setIsCloseDialogOpen(false);
-                  setCloseReason("");
-                }}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={!closeReason.trim() || closeMut.isPending}>
-                {closeMut.isPending ? "Cerrando..." : "Cerrar pedido"}
-              </Button>
-            </div>
-          </div>
-        </form>
-      </Dialog>
+      <OrderActionsDialog order={launcherOrder} onClose={() => setLauncherOrder(null)} />
     </>
   );
 }

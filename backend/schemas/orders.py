@@ -107,6 +107,7 @@ class SalesOrderRead(BaseModel):
     document_series: str | None = None
     document_number: int | None = None
     document_full_number: str | None = None
+    total_amount: float = 0
 
 
 class SalesOrderDetailRead(SalesOrderRead):

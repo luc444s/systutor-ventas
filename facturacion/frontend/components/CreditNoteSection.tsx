@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "../../../../../apps/web/s
 import { Alert } from "@systutor/shell/ui/alert";
 import { Badge } from "@systutor/shell/ui/badge";
 import { Button } from "@systutor/shell/ui/button";
-import { Dialog } from "@systutor/shell/ui/dialog";
 import { Input } from "@systutor/shell/ui/input";
 
 import { configuracionKeys, listDocumentSeries } from "../../../../configuracion/frontend/api";
@@ -43,7 +42,6 @@ type CreditNoteSectionProps = {
 
 export function CreditNoteSection({ emission }: CreditNoteSectionProps) {
   const queryClient = useQueryClient();
-  const [isFormOpen, setIsFormOpen] = useState(false);
   const [series, setSeries] = useState("");
   const [reasonCode, setReasonCode] = useState<CreditNoteReasonCode>("01");
   const [reason, setReason] = useState("ANULACION DE LA OPERACION");
@@ -100,7 +98,7 @@ export function CreditNoteSection({ emission }: CreditNoteSectionProps) {
   });
 
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["ventas", "credit-notes", emission.id] });
+    await queryClient.invalidateQueries({ queryKey: ["ventas", "credit-notes"] });
     await queryClient.invalidateQueries({ queryKey: ["ventas", "credit-note-balance", emission.id] });
   };
 
@@ -108,7 +106,9 @@ export function CreditNoteSection({ emission }: CreditNoteSectionProps) {
     mutationFn: () => createCreditNote(buildCreditNotePayload(formValues), crypto.randomUUID()),
     onSuccess: async () => {
       setError(null);
-      setIsFormOpen(false);
+      setAmount("");
+      setPercentage("");
+      setLineAmounts({});
       await refresh();
     },
     onError: (cause) => setError(cause instanceof Error ? cause.message : "No se pudo emitir la nota"),
@@ -170,35 +170,7 @@ export function CreditNoteSection({ emission }: CreditNoteSectionProps) {
   if (!eligible && notes.length === 0) return null;
 
   return (
-    <div className="space-y-3 rounded-lg border border-border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-sm font-medium text-foreground">Notas de crédito</p>
-          {balance ? (
-            <p className="text-xs text-muted-foreground">
-              Total {balance.currency} {balance.total.toFixed(2)} · Ajustado {balance.annulled.toFixed(2)} · Saldo{" "}
-              {balance.remaining.toFixed(2)}
-            </p>
-          ) : balanceQuery.isPending ? (
-            <p className="text-xs text-muted-foreground">Cargando saldo…</p>
-          ) : null}
-        </div>
-        {eligible ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={!canIssue}
-            onClick={() => {
-              resetForm("01");
-              setIsFormOpen(true);
-            }}
-          >
-            Emitir nota de crédito
-          </Button>
-        ) : null}
-      </div>
-
+    <div className="space-y-4">
       {error ? <Alert title="Nota de crédito">{error}</Alert> : null}
       {balanceQuery.isError ? (
         <Alert title="No se pudo cargar el saldo">
@@ -218,84 +190,17 @@ export function CreditNoteSection({ emission }: CreditNoteSectionProps) {
         </p>
       ) : null}
 
-      {notes.length > 0 ? (
-        <div className="space-y-2">
-          {notes.map((note) => (
-            <div key={note.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
-              <div className="min-w-0 space-y-1">
-                <p className="text-sm font-medium text-foreground">
-                  {note.document_type} {note.series}-{note.number} · Motivo {note.reason_code} · {note.currency}{" "}
-                  {note.total.toFixed(2)}
-                </p>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <Badge>{creditNoteStatusLabel(note.transport_status)}</Badge>
-                  <Badge>{creditNoteStatusLabel(note.tax_status)}</Badge>
-                  {note.cdr_code ? <span>CDR {note.cdr_code}</span> : null}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {(["xml", "pdf", "cdr"] as const).map((kind) => (
-                  <Button
-                    key={kind}
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={downloading === `${note.id}:${kind}`}
-                    onClick={() => {
-                      void download(note, kind);
-                    }}
-                  >
-                    {downloading === `${note.id}:${kind}` ? "…" : kind.toUpperCase()}
-                  </Button>
-                ))}
-                {note.tax_status === "UNKNOWN" ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={reconcileMut.isPending}
-                      onClick={() => reconcileMut.mutate(note.id)}
-                    >
-                      Conciliar
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={repairMut.isPending}
-                      onClick={() => repairMut.mutate(note.id)}
-                    >
-                      Reparar artefactos
-                    </Button>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="text-xs text-muted-foreground">Sin notas de crédito emitidas.</p>
-      )}
-
-      <Dialog
-        open={isFormOpen}
-        title="Emitir nota de crédito"
-        description={`Ajuste Catálogo 09 sobre ${emission.document_type} ${emission.document_series}-${emission.document_number}`}
-        onClose={() => setIsFormOpen(false)}
-        maxWidthClassName="max-w-2xl"
-        zIndexClassName="fiscal-dialog-overlay-top"
-      >
+      {eligible ? (
         <form
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canSubmit) createMut.mutate();
+            if (canSubmit && canIssue) createMut.mutate();
           }}
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-2 text-sm text-foreground">
-              <span>Serie de nota de crédito</span>
+              <span>Serie 07</span>
               <select
                 value={series}
                 onChange={(event) => setSeries(event.target.value)}
@@ -309,7 +214,7 @@ export function CreditNoteSection({ emission }: CreditNoteSectionProps) {
               </select>
             </label>
             <label className="block space-y-2 text-sm text-foreground">
-              <span>Motivo SUNAT</span>
+              <span>Motivo Catálogo 09</span>
               <select
                 value={reasonCode}
                 onChange={(event) => resetForm(event.target.value as CreditNoteReasonCode)}
@@ -503,26 +408,74 @@ export function CreditNoteSection({ emission }: CreditNoteSectionProps) {
           </label>
 
           {balance ? (
-            <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-              <p>
-                Saldo documento: {balance.currency} {balance.remaining.toFixed(2)} · Base {balance.remaining_taxable.toFixed(2)} ·
-                IGV {balance.remaining_igv.toFixed(2)}
-              </p>
-              <p>El backend recalcula todos los importes; los valores mostrados no se envían como totales.</p>
+            <div className="rounded-md bg-muted/40 p-3 text-sm text-foreground">
+              Saldo {balance.currency} {balance.remaining.toFixed(2)} · Base {balance.remaining_taxable.toFixed(2)} ·
+              IGV {balance.remaining_igv.toFixed(2)}
             </div>
           ) : null}
 
           {formError ? <p className="text-xs text-destructive">{formError}</p> : null}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setIsFormOpen(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={!canSubmit}>
-              {createMut.isPending ? "Emitiendo…" : "Emitir nota"}
-            </Button>
-          </div>
+          <Button type="submit" disabled={!canSubmit || !canIssue}>
+            {createMut.isPending ? "Emitiendo…" : "Emitir nota de crédito"}
+          </Button>
         </form>
-      </Dialog>
+      ) : null}
+
+      <div className="space-y-2">
+        {notes.map((note) => (
+          <div key={note.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium text-foreground">
+                07 {note.series}-{note.number} · Motivo {note.reason_code} · {note.currency} {note.total.toFixed(2)}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge>{creditNoteStatusLabel(note.transport_status)}</Badge>
+                <Badge>{creditNoteStatusLabel(note.tax_status)}</Badge>
+                {note.cdr_code ? <span>CDR {note.cdr_code}</span> : null}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {(["xml", "pdf", "cdr"] as const).map((kind) => (
+                <Button
+                  key={kind}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={downloading === `${note.id}:${kind}`}
+                  onClick={() => {
+                    void download(note, kind);
+                  }}
+                >
+                  {downloading === `${note.id}:${kind}` ? "…" : kind.toUpperCase()}
+                </Button>
+              ))}
+              {note.tax_status === "UNKNOWN" ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={reconcileMut.isPending}
+                    onClick={() => reconcileMut.mutate(note.id)}
+                  >
+                    Conciliar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={repairMut.isPending}
+                    onClick={() => repairMut.mutate(note.id)}
+                  >
+                    Reparar artefactos
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          </div>
+        ))}
+        {notes.length === 0 ? <p className="text-xs text-muted-foreground">Sin notas de crédito emitidas.</p> : null}
+      </div>
     </div>
   );
 }
