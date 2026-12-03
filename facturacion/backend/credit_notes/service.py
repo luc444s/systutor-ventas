@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from plugins.configuracion.backend.certificate_models import ConfigSunatCertificate
 from plugins.configuracion.backend.models import ConfigDocumentSeries
+from plugins.fiscal_queue.backend.services import queue as fiscal_queue
 from plugins.ventas.facturacion.backend.models import (
     FiscalCreditNote,
     FiscalCreditNoteItem,
@@ -456,6 +457,10 @@ def create(db: Session, *, tenant_id: str, idempotency_key: str, request: dict) 
         note.transport_status, note.tax_status = "UNKNOWN", "UNKNOWN"
         note.response_json = _canonical({"error": str(exc)})
         note.attempt_count += 1
+    if note.tax_status == "UNKNOWN":
+        # Schedule reconciliation in the same transaction that leaves the
+        # note uncertain. The job can only consult, never emit.
+        fiscal_queue.enqueue_note_reconciliation(db, note=note, note_type="credit")
     db.flush()
     return note
 

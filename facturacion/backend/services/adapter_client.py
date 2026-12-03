@@ -12,13 +12,23 @@ ADAPTER_DIR = os.path.normpath(os.path.join(
     os.path.dirname(__file__), "..", "..", "..", "..", "..", "services", "greenter-adapter"
 ))
 EMIT_SCRIPT = os.path.join(ADAPTER_DIR, "bin", "emit-inline.php")
+_PRE_TRANSPORT_STATUS_CODES = {400, 401, 403, 404, 405, 413, 415, 422}
+
+
+class EmissionTransportError(RuntimeError):
+    """Base error for failures while asking the adapter to emit."""
+
+
+class PreTransportEmissionError(EmissionTransportError):
+    """The request is known not to have reached the emission pipeline."""
+
+
+class AmbiguousEmissionError(EmissionTransportError):
+    """The adapter may have received or processed the emission request."""
 
 
 def emit_document(payload: dict) -> dict:
-    """Call adapter to emit document with auto_execute=true.
-
-    Tries HTTP first; on failure, falls back to CLI subprocess.
-    """
+    """Call the adapter once and classify transport failures conservatively."""
     payload_with_auto = {**payload, "auto_execute": True}
 
     try:
@@ -29,8 +39,17 @@ def emit_document(payload: dict) -> dict:
         )
         response.raise_for_status()
         return response.json()
-    except Exception:
-        return _emit_via_cli(payload_with_auto)
+    except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout) as exc:
+        raise PreTransportEmissionError(str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        error_type = (
+            PreTransportEmissionError
+            if exc.response.status_code in _PRE_TRANSPORT_STATUS_CODES
+            else AmbiguousEmissionError
+        )
+        raise error_type(str(exc)) from exc
+    except Exception as exc:
+        raise AmbiguousEmissionError(str(exc)) from exc
 
 
 def preflight() -> None:

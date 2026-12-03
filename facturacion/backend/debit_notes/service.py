@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from plugins.configuracion.backend.models import ConfigDocumentSeries
 from plugins.configuracion.backend.certificate_models import ConfigSunatCertificate
+from plugins.fiscal_queue.backend.services import queue as fiscal_queue
 from plugins.ventas.facturacion.backend.models import FiscalDebitNote, FiscalDebitNoteItem, FiscalEmission, FiscalEmissionItem, FiscalSequence
 from plugins.ventas.facturacion.backend.services import adapter_client
 from .calculation import distribute, split_gross
@@ -73,6 +74,9 @@ def create(db:Session,*,tenant_id,idempotency_key,request):
     for s,t,i,a in effects: db.add(FiscalDebitNoteItem(tenant_id=tenant_id,debit_note_id=note.id,emission_item_id=s.id,line_number=s.line_number,description=s.description,taxable=t,igv=i,total=a,tax_rate=s.tax_rate,tax_affectation_code=s.tax_affectation_code))
     try:_apply(note,adapter_client.emit_document(payload))
     except Exception as exc: note.transport_status=note.tax_status="UNKNOWN"; note.response_json=canonical({"error":str(exc)}); note.attempt_count+=1
+    if note.tax_status=="UNKNOWN":
+        # Same transaction as the uncertain state; reconciliation never emits.
+        fiscal_queue.enqueue_note_reconciliation(db,note=note,note_type="debit")
     db.flush(); return note
 def get(db,tenant_id,note_id): return db.scalar(select(FiscalDebitNote).where(FiscalDebitNote.id==note_id,FiscalDebitNote.tenant_id==tenant_id))
 def list_notes(db,tenant_id,affected_emission_id=None):

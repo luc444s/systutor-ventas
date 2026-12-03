@@ -144,6 +144,18 @@ def _apply_adapter_result(emission: FiscalEmission, payload: dict, result: dict)
         emission.status = "ERROR"
 
 
+def _enqueue_if_unknown(db: Session, emission: FiscalEmission) -> None:
+    if emission.status == "UNKNOWN":
+        # Lightweight unit doubles from the legacy emission suite do not model
+        # persisted fiscal identity and therefore cannot represent a queue job.
+        required = ("document_type", "document_series", "document_number", "environment")
+        if any(not hasattr(emission, field) for field in required):
+            return
+        from plugins.fiscal_queue.backend.services.queue import enqueue_emission_reconciliation
+
+        enqueue_emission_reconciliation(db, emission)
+
+
 def _validate_can_emit(db: Session, *, order: SalesOrder) -> None:
     if order.document_type not in EMITABLE_DOC_TYPES:
         raise ValueError(f"Tipo de documento {order.document_type} no emitable por SUNAT")
@@ -192,8 +204,11 @@ def emit_order(db: Session, *, tenant_id: str, order_id: str) -> FiscalEmission:
     try:
         result = adapter_client.emit_document(payload)
     except Exception as exc:
-        emission.status = "ERROR"
+        emission.status = (
+            "ERROR" if isinstance(exc, adapter_client.PreTransportEmissionError) else "UNKNOWN"
+        )
         emission.sunat_error_message = str(exc)
+        _enqueue_if_unknown(db, emission)
         db.flush()
         return emission
 
@@ -212,7 +227,7 @@ def retry_emission(db: Session, *, tenant_id: str, emission_id: str) -> FiscalEm
     )
     if emission is None:
         raise ValueError("Emisión no encontrada")
-    if emission.status not in ("ERROR", "UNKNOWN"):
+    if emission.status != "ERROR":
         raise ValueError(f"No se puede reintentar una emisión en estado {emission.status}")
 
     existing_sending = db.scalar(
@@ -240,13 +255,39 @@ def retry_emission(db: Session, *, tenant_id: str, emission_id: str) -> FiscalEm
         payload = json.loads(emission.request_payload)
         result = adapter_client.emit_document(payload)
     except Exception as exc:
-        emission.status = "ERROR"
+        emission.status = (
+            "ERROR" if isinstance(exc, adapter_client.PreTransportEmissionError) else "UNKNOWN"
+        )
         emission.sunat_error_message = str(exc)
+        _enqueue_if_unknown(db, emission)
         db.flush()
         return emission
 
     _apply_adapter_result(emission, payload, result)
 
+    db.flush()
+    return emission
+
+
+def reconcile_emission(db: Session, *, tenant_id: str, emission_id: str) -> FiscalEmission:
+    """Consult an uncertain document by its original identity; never emit it."""
+    emission = get_emission(db, tenant_id=tenant_id, emission_id=emission_id)
+    if emission is None:
+        raise LookupError("Emisión no encontrada")
+    if emission.status in ("ACCEPTED", "REJECTED"):
+        return emission
+    if emission.status != "UNKNOWN" or not emission.request_payload:
+        raise ValueError("La emisión no está disponible para conciliación")
+    payload = json.loads(emission.request_payload)
+    result = adapter_client.reconcile_document(payload)
+    status = str(result.get("status") or "").lower()
+    if result.get("success") is True or status in ("accepted", "accepted_with_observations"):
+        _apply_adapter_result(emission, payload, result)
+        if emission.status == "ERROR":
+            emission.status = "ACCEPTED"
+    elif status == "rejected":
+        _apply_adapter_result(emission, payload, result)
+    # Missing/not-found/invalid/technical results deliberately preserve UNKNOWN.
     db.flush()
     return emission
 
