@@ -2,9 +2,9 @@ import { useQuery } from "../../../../../apps/web/src/lib/react-query";
 import { useState } from "react";
 import { Badge } from "@systutor/shell/ui/badge";
 import { Button } from "@systutor/shell/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@systutor/shell/ui/card";
 import { PaginatedDataTable } from "@systutor/shell/ui/paginated-data-table";
 import { Dialog } from "@systutor/shell/ui/dialog";
-import { CommerceSection } from "../../../../commerce/frontend/components";
 import { downloadEmissionZip, listEmissions } from "../api";
 import { CreditNoteSection } from "../components/CreditNoteSection";
 import { DebitNoteSection } from "../components/DebitNoteSection";
@@ -67,57 +67,77 @@ export function EmisionesPage() {
 
   return (
     <>
-      <CommerceSection
-        title="Emisiones SUNAT"
-        description="Historial de emisiones fiscales a SUNAT desde las órdenes de venta."
-      >
-        <div className="flex gap-2">
-          <select
-            value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); }}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-          >
-            {STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-          <select
-            value={docTypeFilter}
-            onChange={(e) => { setDocTypeFilter(e.target.value); }}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-          >
-            {DOC_TYPE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
+      <div className="space-y-4 p-4 sm:p-6">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">Emisiones SUNAT</h1>
+          <p className="text-sm text-muted-foreground">
+            Historial de emisiones fiscales a SUNAT desde las órdenes de venta.
+          </p>
         </div>
 
-        <PaginatedDataTable
-          onRowClick={(row) => setSelectedEmission(row)}
-          columns={[
-            {
-              key: "doc",
-              header: "Documento",
-              render: (row) => `${row.document_type} ${row.document_series}-${row.document_number}`,
-            },
-            {
-              key: "status",
-              header: "Estado",
-              render: (row) => <FiscalStatusBadge status={row.status} />,
-            },
-            { key: "attempts", header: "Intentos", render: (row) => String(row.attempt_count) },
-            {
-              key: "last_attempt",
-              header: "Último intento",
-              render: (row) => row.last_attempt_at ? new Date(row.last_attempt_at).toLocaleString() : "-",
-            },
-          ]}
-          rows={emissions}
-          rowKey={(row) => row.id}
-          emptyMessage="No hay emisiones registradas."
-          pageSize={10}
-        />
-      </CommerceSection>
+        <Card>
+          <CardHeader>
+            <CardTitle>Historial de emisiones</CardTitle>
+            <CardDescription>
+              Comprobantes enviados, su estado tributario, intentos y respuesta de SUNAT.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="block space-y-1.5 text-sm">
+                <span className="block font-medium text-foreground">Estado</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => { setStatusFilter(e.target.value); }}
+                  className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring"
+                >
+                  {STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1.5 text-sm">
+                <span className="block font-medium text-foreground">Tipo de documento</span>
+                <select
+                  value={docTypeFilter}
+                  onChange={(e) => { setDocTypeFilter(e.target.value); }}
+                  className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground outline-none transition focus:border-ring focus:ring-1 focus:ring-ring"
+                >
+                  {DOC_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <PaginatedDataTable
+              onRowClick={(row) => setSelectedEmission(row)}
+              columns={[
+                {
+                  key: "doc",
+                  header: "Documento",
+                  render: (row) => `${row.document_type} ${row.document_series}-${row.document_number}`,
+                },
+                {
+                  key: "status",
+                  header: "Estado",
+                  render: (row) => <FiscalStatusBadge status={row.status} />,
+                },
+                { key: "attempts", header: "Intentos", render: (row) => String(row.attempt_count) },
+                {
+                  key: "last_attempt",
+                  header: "Último intento",
+                  render: (row) => row.last_attempt_at ? new Date(row.last_attempt_at).toLocaleString() : "-",
+                },
+              ]}
+              rows={emissions}
+              rowKey={(row) => row.id}
+              emptyMessage="No hay emisiones registradas."
+              pageSize={10}
+            />
+          </CardContent>
+        </Card>
+      </div>
 
       <Dialog
         open={selectedEmission !== null}
