@@ -92,6 +92,52 @@ export type DebitNoteContext={affected_document_id:string;document_type:string;d
 const EMISSIONS_BASE = "/api/v1/plugins/ventas/emissions";
 const ORDERS_BASE = "/api/v1/plugins/ventas/orders";
 const FISCAL_BASE = "/api/v1/plugins/ventas/fiscal";
+const ANNULMENTS_BASE = "/api/v1/plugins/fiscal_annulments/fiscal/annulments";
+
+export type FiscalAnnulment = {
+  id: string;
+  original_document_id: string;
+  communication_type: "RA" | "RC";
+  identifier: string;
+  transport_status: string;
+  tax_status: string;
+  ticket: string | null;
+  cdr_code: string | null;
+  created_at: string;
+};
+
+export function createFiscalAnnulment(
+  originalDocumentId: string,
+  reason: string,
+  idempotencyKey: string,
+) {
+  return apiRequest<FiscalAnnulment>(ANNULMENTS_BASE, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify({ original_document_id: originalDocumentId, reason }),
+  });
+}
+
+export function getFiscalAnnulment(id: string) {
+  return apiRequest<FiscalAnnulment>(`${ANNULMENTS_BASE}/${id}`);
+}
+
+export function getFiscalAnnulmentByOriginal(originalDocumentId: string) {
+  return apiRequest<FiscalAnnulment | null>(
+    `${ANNULMENTS_BASE}/by-original/${originalDocumentId}`,
+  );
+}
+
+export function listFiscalAnnulments() {
+  return apiRequest<FiscalAnnulment[]>(ANNULMENTS_BASE);
+}
+
+
+export function reconcileFiscalAnnulment(id: string) {
+  return apiRequest<FiscalAnnulment>(`${ANNULMENTS_BASE}/${id}/reconcile`, {
+    method: "POST",
+  });
+}
 
 export type CreditNoteBalanceLine = {
   source_item_id: string;

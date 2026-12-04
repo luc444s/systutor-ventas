@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from plugins.configuracion.backend.certificate_models import ConfigSunatCertificate
 from plugins.configuracion.backend.models import ConfigDocumentSeries
 from plugins.fiscal_queue.backend.services import queue as fiscal_queue
+from plugins.ventas.facturacion.backend import fiscal_status
 from plugins.ventas.facturacion.backend.models import (
     FiscalCreditNote,
     FiscalCreditNoteItem,
@@ -20,8 +21,7 @@ from plugins.ventas.facturacion.backend.models import (
     FiscalEmissionItem,
     FiscalSequence,
 )
-from plugins.ventas.facturacion.backend.services import adapter_client
-from plugins.ventas.facturacion.backend.services import emission_items
+from plugins.ventas.facturacion.backend.services import adapter_client, emission_items
 
 from . import calculation
 from .catalog import CATALOG_VERSION, MECHANISM_PAYMENT_TERMS, reason_rule
@@ -37,6 +37,27 @@ ARTIFACT_KEYS = {
 
 class ConflictError(ValueError):
     pass
+
+
+ADJUSTABLE_DOCUMENT_TYPES = ("FACTURA", "BOLETA")
+ACCEPTED_SOURCE_STATUSES = ("ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS")
+
+
+def _affected_sunat_type(emission: FiscalEmission) -> str:
+    return "03" if emission.document_type == "BOLETA" else "01"
+
+
+def _expected_series_prefix(emission: FiscalEmission) -> str:
+    return "B" if emission.document_type == "BOLETA" else "F"
+
+
+def _validate_affected_series(emission: FiscalEmission, series: str) -> None:
+    expected = _expected_series_prefix(emission)
+    if not series.upper().startswith(expected):
+        raise ValueError(
+            f"La serie {series} no corresponde a una {emission.document_type.lower()}; "
+            f"debe empezar con {expected}."
+        )
 
 
 def _canonical(data: dict) -> str:
@@ -105,15 +126,39 @@ def _mark_accepted(note: FiscalCreditNote, result: dict) -> None:
 
 def _apply_result(note: FiscalCreditNote, result: dict) -> None:
     result = dict(result)
+    previous = json.loads(note.response_json) if note.response_json else {}
+    previous_accepted = fiscal_status.has_valid_accepted_evidence(
+        previous, root=ROOT, cdr_path=note.cdr_path, cdr_hash=note.cdr_hash
+    )
+    outcome = fiscal_status.classify_result(result)
     note.attempt_count += 1
-    note.response_json = _canonical(result)
 
-    if result.get("timeout") or str(result.get("status", "")).lower() == "unknown":
-        note.transport_status, note.tax_status = "UNKNOWN", "UNKNOWN"
+    if outcome == fiscal_status.UNCERTAIN and previous_accepted:
+        note.response_json = _canonical(
+            fiscal_status.preserved_accepted_response(
+                previous, result, reason="uncertain_consultation"
+            )
+        )
+        if note.transport_status != "DELIVERED":
+            note.transport_status = "RECONCILING"
+        return
+    if outcome == fiscal_status.REJECTED and previous_accepted:
+        note.response_json = _canonical(
+            fiscal_status.preserved_accepted_response(
+                previous, result, reason="conflicting_rejection_without_new_cdr"
+            )
+        )
         return
 
-    accepted = _is_accepted(result)
-    note.transport_status = "DELIVERED" if result.get("success") or accepted else "FAILED"
+    if outcome != fiscal_status.UNCERTAIN:
+        result = {**previous, **result}
+    note.response_json = _canonical(result)
+
+    if outcome == fiscal_status.UNCERTAIN:
+        note.transport_status = "TIMEOUT" if result.get("timeout") else "RECONCILING"
+        note.tax_status = "UNKNOWN"
+        return
+
     note.cdr_code = result.get("cdr_code") or result.get("sunat_code")
 
     for kind, (key, _, _) in ARTIFACT_KEYS.items():
@@ -125,7 +170,7 @@ def _apply_result(note: FiscalCreditNote, result: dict) -> None:
     # must exist even when the note is rejected.
     _ensure_pdf(note)
 
-    if accepted:
+    if outcome == fiscal_status.ACCEPTED:
         missing = [kind for kind in ("xml", "cdr") if not getattr(note, f"{kind}_path")]
         if missing:
             result["artifact_error"] = (
@@ -134,11 +179,15 @@ def _apply_result(note: FiscalCreditNote, result: dict) -> None:
                 + "; artifacts must be repaired without re-sending."
             )
             note.response_json = _canonical(result)
-            note.transport_status, note.tax_status = "UNKNOWN", "UNKNOWN"
+            note.transport_status = "DELIVERED"
+            note.tax_status = "UNKNOWN"
             return
         _mark_accepted(note, result)
         return
 
+    # A fiscal rejection exists only when a CDR with a non-zero code was
+    # verified. Transport errors never reach this branch.
+    note.transport_status = "DELIVERED"
     note.tax_status = "REJECTED"
 
 
@@ -152,7 +201,7 @@ def preflight(db: Session, *, tenant_id: str, emission: FiscalEmission, request:
     if environment not in ("BETA", "PRODUCTION"):
         raise ValueError("No se puede demostrar el entorno fiscal del comprobante")
     if environment != "BETA":
-        raise ValueError("La factura afectada no pertenece al entorno BETA")
+        raise ValueError("El comprobante afectado no pertenece al entorno BETA")
     if not ruc or not snapshot.get("document", {}).get("currency") or not snapshot.get("totals"):
         raise LookupError("Snapshot fiscal incompleto")
     configured = db.scalar(select(ConfigDocumentSeries.id).where(
@@ -284,7 +333,7 @@ def _adapter_payload(
         "issue_date": date.today().isoformat(),
     }
     reference = {
-        "document_type": "01",
+        "document_type": _affected_sunat_type(emission),
         "serie": emission.document_series,
         "number": emission.document_number,
         "reason_code": request["reason_code"],
@@ -335,8 +384,9 @@ def create(db: Session, *, tenant_id: str, idempotency_key: str, request: dict) 
     )
     if emission is None:
         raise LookupError("Documento afectado no encontrado")
-    if emission.document_type != "FACTURA" or emission.status not in ("ACCEPTED", "ACCEPTED_WITH_OBSERVATIONS"):
-        raise ValueError("La nota requiere una factura aceptada")
+    if emission.document_type not in ADJUSTABLE_DOCUMENT_TYPES or emission.status not in ACCEPTED_SOURCE_STATUSES:
+        raise ValueError("La nota requiere una factura o boleta aceptada")
+    _validate_affected_series(emission, request["series"])
 
     # Re-check the idempotency key after acquiring the document lock so two
     # concurrent retries cannot reserve two correlativos.
@@ -412,7 +462,7 @@ def create(db: Session, *, tenant_id: str, idempotency_key: str, request: dict) 
         currency=snapshot["document"]["currency"],
         reason_code=request["reason_code"],
         reason=request["reason"],
-        affected_document_type="01",
+        affected_document_type=_affected_sunat_type(emission),
         affected_series=emission.document_series,
         affected_number=emission.document_number,
         total=adjustment.total,
@@ -562,13 +612,6 @@ def reconcile(db: Session, tenant_id: str, note_id: str) -> FiscalCreditNote:
     payload = json.loads(note.snapshot_json)
     # Reconciliation is a read-only SUNAT consultation. It never emits.
     result = adapter_client.reconcile_document(payload)
-    previous = json.loads(note.response_json) if note.response_json else {}
-    if _is_accepted(previous) and str(result.get("status", "")).lower() != "rejected":
-        # A status consultation cannot return the signed document. Preserve the
-        # acceptance evidence already stored so an artifact repair remains possible.
-        for key in ("xml_base64", "xml_signed_hash", "cdr_zip_base64", "cdr_code", "cdr_notes"):
-            if not result.get(key) and previous.get(key):
-                result[key] = previous[key]
     _apply_result(note, result); db.flush()
     return note
 

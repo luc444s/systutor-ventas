@@ -1,17 +1,43 @@
-import base64, hashlib, json
-from datetime import UTC,date,datetime
-from decimal import Decimal
+import base64
+import hashlib
+import json
+from datetime import UTC, date, datetime
 from pathlib import Path
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from plugins.configuracion.backend.models import ConfigDocumentSeries
+
 from plugins.configuracion.backend.certificate_models import ConfigSunatCertificate
+from plugins.configuracion.backend.models import ConfigDocumentSeries
 from plugins.fiscal_queue.backend.services import queue as fiscal_queue
-from plugins.ventas.facturacion.backend.models import FiscalDebitNote, FiscalDebitNoteItem, FiscalEmission, FiscalEmissionItem, FiscalSequence
+from plugins.ventas.facturacion.backend import fiscal_status
+from plugins.ventas.facturacion.backend.models import (
+    FiscalDebitNote,
+    FiscalDebitNoteItem,
+    FiscalEmission,
+    FiscalEmissionItem,
+    FiscalSequence,
+)
 from plugins.ventas.facturacion.backend.services import adapter_client
+
 from .calculation import distribute, split_gross
 from .catalog import CATALOG_VERSION, reason_rule
+
 ROOT=Path(__file__).resolve().parents[5]
+
+ADJUSTABLE_DOCUMENT_TYPES=("FACTURA","BOLETA")
+ACCEPTED_SOURCE_STATUSES=("ACCEPTED","ACCEPTED_WITH_OBSERVATIONS")
+
+
+def _affected_sunat_type(emission):
+    return "03" if emission.document_type=="BOLETA" else "01"
+
+
+def _validate_affected_series(emission,series):
+    expected="B" if emission.document_type=="BOLETA" else "F"
+    if not series.upper().startswith(expected):
+        raise ValueError(f"La serie {series} no corresponde a una {emission.document_type.lower()}; debe empezar con {expected}.")
+
 ARTIFACTS={"xml":("xml_base64","xml","application/xml"),"cdr":("cdr_zip_base64","zip","application/zip"),"pdf":("pdf_base64","pdf","application/pdf")}
 class ConflictError(ValueError): pass
 def canonical(value): return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False)
@@ -22,14 +48,30 @@ def _pdf(note):
     if note.pdf_path:return
     raw=(f"%PDF-1.4\n% NOTA DE DEBITO {note.series}-{note.number} TOTAL {note.total}\n%%EOF").encode(); _save(note,"pdf",base64.b64encode(raw).decode())
 def _apply(note,result):
-    note.attempt_count=(note.attempt_count or 0)+1; note.response_json=canonical(result)
-    if result.get("timeout") or str(result.get("status","")).lower()=="unknown": note.transport_status=note.tax_status="UNKNOWN"; return
-    code=str(result.get("cdr_code") or result.get("sunat_code") or ""); note.cdr_code=code or None
+    result=dict(result or {})
+    previous=json.loads(note.response_json) if note.response_json else {}
+    previous_accepted=fiscal_status.has_valid_accepted_evidence(previous,root=ROOT,cdr_path=note.cdr_path,cdr_hash=note.cdr_hash)
+    outcome=fiscal_status.classify_result(result); note.attempt_count=(note.attempt_count or 0)+1
+    if outcome==fiscal_status.UNCERTAIN and previous_accepted:
+        note.response_json=canonical(fiscal_status.preserved_accepted_response(previous,result,reason="uncertain_consultation"))
+        if note.transport_status!="DELIVERED": note.transport_status="RECONCILING"
+        return
+    if outcome==fiscal_status.REJECTED and previous_accepted:
+        note.response_json=canonical(fiscal_status.preserved_accepted_response(previous,result,reason="conflicting_rejection_without_new_cdr")); return
+    if outcome!=fiscal_status.UNCERTAIN: result={**previous,**result}
+    note.response_json=canonical(result)
+    if outcome==fiscal_status.UNCERTAIN:
+        note.transport_status="TIMEOUT" if result.get("timeout") else "RECONCILING"; note.tax_status="UNKNOWN"; return
+    note.cdr_code=result.get("cdr_code") or result.get("sunat_code") or None
     for kind,(key,_,_) in ARTIFACTS.items():
         if result.get(key): _save(note,kind,result[key])
-    _pdf(note); accepted=result.get("success") is True or code=="0"
-    note.transport_status="DELIVERED" if accepted else "FAILED"
-    note.tax_status=("ACCEPTED_WITH_OBSERVATIONS" if result.get("cdr_notes") else "ACCEPTED") if accepted and note.xml_path and note.cdr_path else ("UNKNOWN" if accepted else "REJECTED")
+    _pdf(note)
+    if outcome==fiscal_status.ACCEPTED:
+        if not note.xml_path or not note.cdr_path:
+            result["artifact_error"]="SUNAT accepted the document but the adapter response omitted artifacts; repair without re-sending."
+            note.response_json=canonical(result); note.transport_status="DELIVERED"; note.tax_status="UNKNOWN"; return
+        note.transport_status="DELIVERED"; note.tax_status="ACCEPTED_WITH_OBSERVATIONS" if result.get("cdr_notes") else "ACCEPTED"; return
+    note.transport_status="DELIVERED"; note.tax_status="REJECTED"
 def _source_lines(db,emission):
     rows=list(db.scalars(select(FiscalEmissionItem).where(FiscalEmissionItem.emission_id==emission.id).order_by(FiscalEmissionItem.line_number)))
     if not rows: raise LookupError("Líneas fiscales originales no encontradas")
@@ -41,7 +83,8 @@ def create(db:Session,*,tenant_id,idempotency_key,request):
         return existing
     emission=db.scalar(select(FiscalEmission).where(FiscalEmission.id==request["affected_document_id"],FiscalEmission.tenant_id==tenant_id).with_for_update())
     if not emission: raise LookupError("Documento afectado no encontrado")
-    if emission.document_type!="FACTURA" or emission.status not in ("ACCEPTED","ACCEPTED_WITH_OBSERVATIONS") or emission.environment!="BETA": raise ValueError("La nota requiere una factura BETA aceptada")
+    if emission.document_type not in ADJUSTABLE_DOCUMENT_TYPES or emission.status not in ACCEPTED_SOURCE_STATUSES or emission.environment!="BETA": raise ValueError("La nota requiere una factura o boleta BETA aceptada")
+    _validate_affected_series(emission,request["series"])
     snapshot=json.loads(emission.request_payload or "null")
     if not snapshot: raise LookupError("Snapshot fiscal no encontrado")
     ruc=snapshot.get("issuer",{}).get("ruc"); currency=snapshot.get("document",{}).get("currency")
@@ -59,7 +102,7 @@ def create(db:Session,*,tenant_id,idempotency_key,request):
         effects=[]
         for requested in request["lines"]:
             source=source_map.get(requested["source_item_id"])
-            if not source: raise ValueError("Línea fiscal no pertenece a la factura")
+            if not source: raise ValueError("Línea fiscal no pertenece al comprobante")
             taxable,igv,total=split_gross(requested["amount"],source.tax_rate); effects.append((source,taxable,igv,total))
     else:
         allocated=distribute(request["amount"],[{"source":x,"total":x.total,"tax_rate":x.tax_rate} for x in sources])
@@ -68,8 +111,8 @@ def create(db:Session,*,tenant_id,idempotency_key,request):
     sequence=db.scalar(select(FiscalSequence).where(FiscalSequence.tenant_id==tenant_id,FiscalSequence.issuer_ruc==ruc,FiscalSequence.environment=="BETA",FiscalSequence.document_type=="08",FiscalSequence.series==request["series"]).with_for_update())
     if not sequence: sequence=FiscalSequence(tenant_id=tenant_id,issuer_ruc=ruc,environment="BETA",document_type="08",series=request["series"],next_number=1); db.add(sequence); db.flush()
     number=sequence.next_number; sequence.next_number+=1
-    payload={**snapshot,"environment":"BETA","document":{**snapshot["document"],"type":"debit_note","serie":request["series"],"number":number,"issue_date":date.today().isoformat()},"reference":{"document_type":"01","serie":emission.document_series,"number":emission.document_number,"reason_code":request["reason_code"],"reason":request["reason"],"catalog_version":CATALOG_VERSION,"mechanism":mechanism},"items":[{"description":s.description,"quantity":1,"unit_value":float(t),"subtotal":float(t),"igv":float(i),"tax_rate":float(s.tax_rate),"tax_affectation_code":s.tax_affectation_code,"total":float(a),"unit_code":s.unit_code or "NIU"} for s,t,i,a in effects],"totals":{"taxable":float(taxable),"igv":float(igv),"total":float(total)}}
-    note=FiscalDebitNote(tenant_id=tenant_id,affected_emission_id=emission.id,environment="BETA",issuer_ruc=ruc,series=request["series"],number=number,currency=currency,reason_code=request["reason_code"],reason=request["reason"],affected_series=emission.document_series,affected_number=emission.document_number,total=total,taxable=taxable,igv=igv,mechanism=mechanism,catalog_version=CATALOG_VERSION,snapshot_json=canonical(payload),payload_hash=digest,idempotency_key=idempotency_key,transport_status="SENDING")
+    payload={**snapshot,"environment":"BETA","document":{**snapshot["document"],"type":"debit_note","serie":request["series"],"number":number,"issue_date":date.today().isoformat()},"reference":{"document_type":_affected_sunat_type(emission),"serie":emission.document_series,"number":emission.document_number,"reason_code":request["reason_code"],"reason":request["reason"],"catalog_version":CATALOG_VERSION,"mechanism":mechanism},"items":[{"description":s.description,"quantity":1,"unit_value":float(t),"subtotal":float(t),"igv":float(i),"tax_rate":float(s.tax_rate),"tax_affectation_code":s.tax_affectation_code,"total":float(a),"unit_code":s.unit_code or "NIU"} for s,t,i,a in effects],"totals":{"taxable":float(taxable),"igv":float(igv),"total":float(total)}}
+    note=FiscalDebitNote(tenant_id=tenant_id,affected_emission_id=emission.id,environment="BETA",issuer_ruc=ruc,series=request["series"],number=number,currency=currency,reason_code=request["reason_code"],reason=request["reason"],affected_document_type=_affected_sunat_type(emission),affected_series=emission.document_series,affected_number=emission.document_number,total=total,taxable=taxable,igv=igv,mechanism=mechanism,catalog_version=CATALOG_VERSION,snapshot_json=canonical(payload),payload_hash=digest,idempotency_key=idempotency_key,transport_status="SENDING")
     db.add(note); db.flush()
     for s,t,i,a in effects: db.add(FiscalDebitNoteItem(tenant_id=tenant_id,debit_note_id=note.id,emission_item_id=s.id,line_number=s.line_number,description=s.description,taxable=t,igv=i,total=a,tax_rate=s.tax_rate,tax_affectation_code=s.tax_affectation_code))
     try:_apply(note,adapter_client.emit_document(payload))

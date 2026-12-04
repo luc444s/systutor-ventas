@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
@@ -57,6 +58,22 @@ class FiscalEmission(Base):
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, onupdate=_utc_now)
+
+    @property
+    def total(self) -> float:
+        """Total del comprobante, derivado del payload fiscal persistido."""
+        if not self.request_payload:
+            return 0.0
+        try:
+            payload = json.loads(self.request_payload)
+        except (TypeError, ValueError):
+            return 0.0
+        totals = payload.get("totals") if isinstance(payload, dict) else None
+        value = totals.get("total") if isinstance(totals, dict) else None
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError):
+            return 0.0
 
 
 class FiscalCreditNote(Base):

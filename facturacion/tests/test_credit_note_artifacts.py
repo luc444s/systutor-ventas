@@ -40,7 +40,9 @@ def test_accepted_without_xml_stays_unknown_and_records_artifact_error(tmp_path,
 
     service._apply_result(value, result)
 
-    assert value.transport_status == "UNKNOWN"
+    # SUNAT accepted (transport delivered) but the fiscal artifact is missing;
+    # transport and tax states must remain separate.
+    assert value.transport_status == "DELIVERED"
     assert value.tax_status == "UNKNOWN"
     stored = json.loads(value.response_json)
     assert "xml_base64" in stored["artifact_error"]
@@ -69,6 +71,7 @@ def test_rejected_result_keeps_xml_but_marks_rejected(tmp_path, monkeypatch):
 
     service._apply_result(value, result)
 
-    assert value.transport_status == "FAILED"
+    # A fiscal rejection is a CDR outcome, not a transport failure.
+    assert value.transport_status == "DELIVERED"
     assert value.tax_status == "REJECTED"
     assert base64.b64decode(result["xml_base64"]) == (tmp_path / value.xml_path).read_bytes()

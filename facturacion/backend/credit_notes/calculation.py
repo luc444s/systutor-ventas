@@ -286,7 +286,7 @@ def _effect_from_gross(
 def _full_reversal(lines: list[LineState]) -> Adjustment:
     remaining_total = sum((line.remaining_amount for line in lines), ZERO)
     if money(remaining_total) <= 0:
-        raise AdjustmentConflict("La factura ya no tiene saldo ajustable")
+        raise AdjustmentConflict("El comprobante ya no tiene saldo ajustable")
     effects: list[LineEffect] = []
     # Allocate taxable and IGV independently so the note totals are exact even
     # when previous partial adjustments changed the line composition.
@@ -334,7 +334,7 @@ def _full_reversal(lines: list[LineState]) -> Adjustment:
 def _global_adjustment(rule: ReasonRule, request: dict, lines: list[LineState]) -> Adjustment:
     remaining_total = money(sum((line.remaining_amount for line in lines), ZERO))
     if remaining_total <= 0:
-        raise AdjustmentConflict("La factura ya no tiene saldo ajustable")
+        raise AdjustmentConflict("El comprobante ya no tiene saldo ajustable")
 
     effects: list[LineEffect] = []
     if _present(request, "percentage"):

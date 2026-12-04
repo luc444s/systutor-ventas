@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import json
-import os
 import base64
 import hashlib
+import json
+import os
 import re
-import zipfile
 import tempfile
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from xml.etree import ElementTree
@@ -15,9 +15,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from plugins.ventas.backend.models import SalesOrder
+from plugins.ventas.facturacion.backend import fiscal_status
 from plugins.ventas.facturacion.backend.models import FiscalEmission
-from plugins.ventas.facturacion.backend.services import adapter_client, emission_items, sales_mapper
-
+from plugins.ventas.facturacion.backend.services import (
+    adapter_client,
+    emission_items,
+    sales_mapper,
+)
 
 EMITABLE_STATUSES = ("CONFIRMED", "PARTIAL", "DISPATCHED")
 EMITABLE_DOC_TYPES = ("FACTURA", "BOLETA")
@@ -250,13 +254,21 @@ def _apply_adapter_result(emission: FiscalEmission, payload: dict, result: dict)
         emission.sunat_error_code = first_error.get("code") if isinstance(first_error, dict) else None
         emission.sunat_error_message = first_error.get("message") if isinstance(first_error, dict) else None
 
-    status_str = result.get("status", "")
-    if result.get("success") is True or emission.cdr_response_code == "0":
+    status_str = str(result.get("status") or "").lower()
+    classification = dict(result)
+    if not classification.get("cdr_code") and emission.cdr_response_code:
+        classification["cdr_code"] = emission.cdr_response_code
+    outcome = fiscal_status.classify_result(classification)
+    if outcome == fiscal_status.ACCEPTED:
         emission.status = "ACCEPTED"
-    elif status_str == "rejected":
+    elif outcome == fiscal_status.REJECTED:
         emission.status = "REJECTED"
-    else:
+    elif status_str == "invalid_request":
         emission.status = "ERROR"
+    else:
+        # Technical/transport/consultation failures are ambiguous, not fiscal
+        # rejections. They must be reconciled by identity.
+        emission.status = "UNKNOWN"
 
 
 def _enqueue_if_unknown(db: Session, emission: FiscalEmission) -> None:
@@ -266,7 +278,9 @@ def _enqueue_if_unknown(db: Session, emission: FiscalEmission) -> None:
         required = ("document_type", "document_series", "document_number", "environment")
         if any(not hasattr(emission, field) for field in required):
             return
-        from plugins.fiscal_queue.backend.services.queue import enqueue_emission_reconciliation
+        from plugins.fiscal_queue.backend.services.queue import (
+            enqueue_emission_reconciliation,
+        )
 
         enqueue_emission_reconciliation(db, emission)
 
@@ -336,6 +350,7 @@ def emit_order(db: Session, *, tenant_id: str, order_id: str) -> FiscalEmission:
         return emission
 
     _apply_adapter_result(emission, payload, result)
+    _enqueue_if_unknown(db, emission)
 
     db.flush()
     return emission
@@ -391,6 +406,7 @@ def retry_emission(db: Session, *, tenant_id: str, emission_id: str) -> FiscalEm
         return emission
 
     _apply_adapter_result(emission, payload, result)
+    _enqueue_if_unknown(db, emission)
 
     db.flush()
     return emission

@@ -69,16 +69,26 @@ export function CreditNoteSection({ emission }: CreditNoteSectionProps) {
     queryFn: listDocumentSeries,
   });
 
-  const availableSeries = availableCreditNoteSeries(seriesQuery.data ?? []);
+  const expectedSeriesPrefix = emission.document_type === "BOLETA" ? "B" : "F";
+  const availableSeries = availableCreditNoteSeries(seriesQuery.data ?? []).filter(
+    (item) => item.series.startsWith(expectedSeriesPrefix),
+  );
   const balance = balanceQuery.data;
   const selectedReason = creditNoteReason(reasonCode);
 
   useEffect(() => {
-    if (!series && availableSeries.length > 0) setSeries(availableSeries[0].series);
+    if (availableSeries.length === 0) {
+      if (series) setSeries("");
+      return;
+    }
+    if (!series || !availableSeries.some((item) => item.series === series)) {
+      setSeries(availableSeries[0].series);
+    }
   }, [availableSeries, series]);
 
   const notes = notesQuery.data ?? [];
-  const eligible = emission.document_type === "FACTURA" && ACCEPTED_STATUSES.has(emission.status);
+  const eligible = (emission.document_type === "FACTURA" || emission.document_type === "BOLETA")
+    && ACCEPTED_STATUSES.has(emission.status);
   const canIssue = canIssueCreditNote(balance, availableSeries.length);
 
   const formValues = {

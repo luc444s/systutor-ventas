@@ -15,3 +15,15 @@ def test_response_contract_separates_states_and_exposes_artifacts(tmp_path,monke
     assert read.document_type=="08" and read.affected_document_id=="e" and read.transport_status=="DELIVERED" and read.tax_status=="ACCEPTED"
     assert read.has_xml and read.has_pdf and read.has_cdr
 from decimal import Decimal
+
+
+def test_debit_note_boleta_uses_sunat_type_03_and_b_series():
+    from types import SimpleNamespace
+
+    import pytest
+
+    emission = SimpleNamespace(document_type="BOLETA")
+    assert service._affected_sunat_type(emission) == "03"
+    service._validate_affected_series(emission, "B001")
+    with pytest.raises(ValueError):
+        service._validate_affected_series(emission, "F001")

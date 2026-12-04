@@ -3,6 +3,7 @@ import type {
   CreditNote,
   DebitNote,
   FiscalEmission,
+  FiscalAnnulment,
 } from "../../facturacion/frontend/api";
 import type { DespatchRead } from "../../../gre/frontend/types";
 
@@ -200,6 +201,7 @@ export type NormalizeUnifiedFeedInput = {
   despatches: DespatchRead[];
   creditNotes: CreditNote[];
   debitNotes: DebitNote[];
+  annulments?: FiscalAnnulment[];
 };
 
 export function normalizeUnifiedFeed({
@@ -208,16 +210,49 @@ export function normalizeUnifiedFeed({
   despatches,
   creditNotes,
   debitNotes,
+  annulments = [],
 }: NormalizeUnifiedFeedInput): UnifiedDoc[] {
   const latestByOrder = indexLatestEmissionsByOrder(emissions);
   const emissionsById = indexEmissionsById(emissions);
   const ordersById = new Map(orders.map((order) => [order.id, order]));
   const docs: UnifiedDoc[] = [];
+  const annulmentsByOriginal = new Map<string, FiscalAnnulment>();
+  for (const annulment of annulments) {
+    const current = annulmentsByOriginal.get(annulment.original_document_id);
+    if (!current) {
+      annulmentsByOriginal.set(annulment.original_document_id, annulment);
+      continue;
+    }
+    const priority = (status: string) =>
+      status === "ACCEPTED" || status === "ACCEPTED_WITH_OBSERVATIONS"
+        ? 3
+        : status === "PENDING"
+          ? 2
+          : 1;
+    const nextPriority = priority(annulment.tax_status);
+    const currentPriority = priority(current.tax_status);
+    if (
+      nextPriority > currentPriority ||
+      (nextPriority === currentPriority &&
+        Date.parse(annulment.created_at) > Date.parse(current.created_at))
+    ) {
+      annulmentsByOriginal.set(annulment.original_document_id, annulment);
+    }
+  }
 
   for (const order of orders) {
     const latestEmission = latestByOrder.get(order.id) ?? null;
     const tab = deriveOrderTab(order, latestEmission);
-    const status =
+    const annulment = latestEmission ? annulmentsByOriginal.get(latestEmission.id) : undefined;
+    const status = annulment && (annulment.tax_status === "ACCEPTED" || annulment.tax_status === "ACCEPTED_WITH_OBSERVATIONS")
+      ? { label: "Anulada", tone: "danger" as const }
+      : annulment?.tax_status === "UNKNOWN"
+        ? { label: "Anulación incierta", tone: "danger" as const }
+        : annulment?.tax_status === "REJECTED"
+          ? { label: "Anulación rechazada", tone: "danger" as const }
+        : annulment?.tax_status === "PENDING"
+        ? { label: "Anulación pendiente", tone: "warning" as const }
+        :
       tab === "facturacion" && latestEmission
         ? emissionStatus(latestEmission.status)
         : orderStatus(order, latestEmission);
@@ -231,7 +266,7 @@ export function normalizeUnifiedFeed({
       party: orderParty(order),
       total:
         tab === "facturacion" && latestEmission
-          ? Number(latestEmission.total ?? 0)
+          ? Number(latestEmission.total ?? 0) || Number(order.total_amount ?? 0)
           : Number(order.total_amount ?? 0),
       currency: "PEN",
       statusLabel: status.label,
@@ -249,7 +284,16 @@ export function normalizeUnifiedFeed({
       continue;
     }
 
-    const status = emissionStatus(emission.status);
+    const annulment = annulmentsByOriginal.get(emission.id);
+    const status = annulment && (annulment.tax_status === "ACCEPTED" || annulment.tax_status === "ACCEPTED_WITH_OBSERVATIONS")
+      ? { label: "Anulada", tone: "danger" as const }
+      : annulment?.tax_status === "UNKNOWN"
+        ? { label: "Anulación incierta", tone: "danger" as const }
+        : annulment?.tax_status === "REJECTED"
+          ? { label: "Anulación rechazada", tone: "danger" as const }
+        : annulment?.tax_status === "PENDING"
+        ? { label: "Anulación pendiente", tone: "warning" as const }
+        : emissionStatus(emission.status);
     docs.push({
       id: `emission:${emission.id}`,
       source: "fiscal",
@@ -381,6 +425,63 @@ export function searchDocs(docs: UnifiedDoc[], query: string): UnifiedDoc[] {
   }
 
   return docs.filter((doc) => searchTextFor(doc).includes(normalized));
+}
+
+function localDateKey(value: string): string | null {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) {
+    return null;
+  }
+
+  const date = new Date(time);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function filterByStatus(docs: UnifiedDoc[], statusLabel: string): UnifiedDoc[] {
+  if (!statusLabel) {
+    return docs;
+  }
+  return docs.filter((doc) => doc.statusLabel === statusLabel);
+}
+
+export function filterByDateRange(
+  docs: UnifiedDoc[],
+  from: string,
+  to: string,
+): UnifiedDoc[] {
+  if (!from && !to) {
+    return docs;
+  }
+
+  return docs.filter((doc) => {
+    const key = localDateKey(doc.updatedAt);
+    if (!key) {
+      return false;
+    }
+    if (from && key < from) {
+      return false;
+    }
+    if (to && key > to) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function statusFiltersFor(
+  docs: UnifiedDoc[],
+): Array<{ value: string; label: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const doc of docs) {
+    counts.set(doc.statusLabel, (counts.get(doc.statusLabel) ?? 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .sort(([left], [right]) => left.localeCompare(right, "es"))
+    .map(([label, count]) => ({ value: label, label, count }));
 }
 
 export function countByTab(docs: UnifiedDoc[]): Record<UnifiedTab, number> {
